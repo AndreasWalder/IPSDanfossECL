@@ -1,0 +1,14 @@
+{
+  "id": "{4EBCA7A1-4111-4288-95DD-95A854D1325D}",
+  "name": "IPSDanfossECL",
+  "type": 3,
+  "vendor": "Andreas Walder",
+  "aliases": [
+    "Danfoss ECL Comfort 310 (Modbus-Analyse)"
+  ],
+  "url": "https://github.com/AndreasWalder/IPSDanfossECL",
+  "parentRequirements": [],
+  "childRequirements": [],
+  "implemented": [],
+  "prefix": "IPSECL"
+}

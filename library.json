@@ -1,0 +1,12 @@
+{
+  "id": "{A4284AC6-FF2F-4C26-94D8-CB3611BB771E}",
+  "author": "Andreas Walder",
+  "name": "IPSDanfossECL",
+  "url": "https://github.com/AndreasWalder/IPSDanfossECL",
+  "compatibility": {
+    "version": "8.1"
+  },
+  "version": "0.1",
+  "build": 1,
+  "date": 1797805375
+}

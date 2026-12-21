@@ -33,6 +33,19 @@ oder KNX-Schreibbefehle. Unabhängig von IPSAdaptiveHeating 0.23.
    Anpassung von IPSAdaptiveHeating ist **noch nicht enthalten**; die bestehende
    Version und ihre Archive bleiben unverändert.
 
+## Zuordnung der Referenzinstallation (Beispiel)
+
+Die folgenden IDs dienen nur als Orientierung und werden nicht fest im Modul hinterlegt:
+
+| Objekt | IP-Symcon-ID |
+| --- | ---: |
+| Vorhandenes ModBus Gateway Danfoss | 27526 |
+| S4 Vorlauf Heizkreis (Variable) | 46944 |
+| S6 Rücklauf Heizkreis (Variable; Fühler nicht verifiziert) | 24303 |
+
+Modbus-Geräteadresse im bestehenden Gateway: 15. Die Verbindungseinstellungen,
+IP-Adressen, Zugangsdaten und Messwerte werden nicht eingecheckt.
+
 ## Was integriert ist
 
 - 831 ECL-Tool-Definitionen, 56 Gruppen und 828 eindeutige PNUs im Katalog.
@@ -86,7 +99,7 @@ oder KNX-Schreibbefehle. Unabhängig von IPSAdaptiveHeating 0.23.
 - Symcon Modbus-Referenz und Datentypen:
   https://www.symcon.de/de/service/dokumentation/modulreferenz/geraete/modbus-rtu-tcp/
   https://www.symcon.de/en/service/documentation/module-reference/devices/modbus-rtu-tcp/templates/
-- P330.15-Parameterdefinitionen ohne Einstellungen, Messwerte, Objekt-IDs,
+- P330.15-Parameterdefinitionen ohne Ist-Einstellungen, Messwerte,
   Gerätekennungen oder Netzwerkdaten einer konkreten Installation.
 
 ## Teststand
