@@ -14461,7 +14461,7 @@
       {
         "pnu": 12122,
         "address": 12121,
-        "label": "Legionellenprogramm Start (Rohcode)",
+        "label": "Legionellenprogramm Wochentagsmaske",
         "group": "LEGIO Desinfektion_2",
         "groupId": 33,
         "type": "UI8",
@@ -14480,7 +14480,7 @@
       {
         "pnu": 12123,
         "address": 12122,
-        "label": "Legionellenprogramm Dauer",
+        "label": "Legionellenprogramm Start (Rohcode)",
         "group": "LEGIO Desinfektion_2",
         "groupId": 33,
         "type": "UI8",
@@ -14499,7 +14499,7 @@
       {
         "pnu": 12124,
         "address": 12123,
-        "label": "Legionellenprogramm Soll",
+        "label": "Legionellenprogramm Dauer",
         "group": "LEGIO Desinfektion_2",
         "groupId": 33,
         "type": "UI16",
@@ -14518,7 +14518,7 @@
       {
         "pnu": 12125,
         "address": 12124,
-        "label": "LEGIO Desinfektion_2 · PNU 12125",
+        "label": "Legionellenprogramm Solltemperatur",
         "group": "LEGIO Desinfektion_2",
         "groupId": 33,
         "type": "UI8",

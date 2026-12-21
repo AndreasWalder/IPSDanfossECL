@@ -2,7 +2,7 @@
   "elements": [
     {
       "type": "Label",
-      "caption": "v0.2 · ECL Comfort 310 / P330.15 · Analyse, keine Steuerbefehle"
+      "caption": "v0.3 · ECL Comfort 310 / P330.15 · Nur lesend, automatischer Vollscan"
     },
     {
       "type": "SelectObject",
@@ -55,12 +55,31 @@
         },
         {
           "type": "Label",
-          "caption": "Einstellungen zuerst übernehmen. Die Anlage erzeugt bis zu 12 neue Instanzen je Klick und verändert keine vorhandenen. PNU = Modbus-Adresse + 1. 831 Definitionen im Katalog; nicht alle sind live verfügbar."
+          "caption": "Einstellungen zuerst übernehmen. PNU = Modbus-Adresse + 1. Der Vollscan prüft den gesamten Katalog; die manuelle Liste ist nur für die optionale Einzelanlage."
         }
       ]
     }
   ],
   "actions": [
+    {
+      "type": "Button",
+      "caption": "Vollscan starten / fortsetzen (alle Register)",
+      "onClick": "echo IPSECL_StartDiscovery($id);"
+    },
+    {
+      "type": "Button",
+      "caption": "Vollscan pausieren",
+      "onClick": "echo IPSECL_PauseDiscovery($id);"
+    },
+    {
+      "type": "Button",
+      "caption": "Vollscan zurücksetzen",
+      "onClick": "echo IPSECL_ResetDiscovery($id);"
+    },
+    {
+      "type": "Label",
+      "caption": "Der Vollscan prüft nacheinander alle sicher lesbaren Definitionen, FC04/FC03, je zwei frische gültige Antworten. Ungültige neue Testobjekte werden verworfen. Bestehende Instanzen bleiben erhalten. Fortschritt und Ergebnisse stehen im Objektbaum. Bei Verbindungsfehlern pausiert der Scan; Fortsetzen über denselben Start-Button."
+    },
     {
       "type": "Button",
       "caption": "Live-Daten auswerten / Registerplan aktualisieren",

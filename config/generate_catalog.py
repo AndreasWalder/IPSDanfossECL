@@ -15,7 +15,7 @@ labels={
  11201:'S1 gefilterter Wert Kreis 1',15253:'S3 Führungsregelkreis Vorlauf Soll',11254:'S4 Heizkreis Vorlauf Soll',15255:'S5 Führungsregelkreis Rücklauf Soll/Grenze',11256:'S6 Rücklauf Soll/Grenze',12260:'S10 Warmwasser Soll',
  11500:'Heizkreis Sende T-Soll',12500:'Warmwasserkreis Sende T-Soll',15017:'Führungsregelkreis Bedarfserhöhung',12054:'Warmwasser Zirkulationsregelung',
  11175:'Heizkurve Steigung',11177:'Vorlauf Minimum',11178:'Vorlauf Maximum',11179:'Sommerabschaltung',11180:'Raum Komfort Soll',11181:'Raum Sparen Soll',11182:'Raumeinfluss Maximum',11183:'Raumeinfluss Minimum',11184:'Proportionalband Xp',11185:'Nachstellzeit Tn',11186:'Motor Laufzeit',11187:'Neutralzone',11189:'Minimaler Stellimpuls',
- 12190:'Warmwasser Komfort Soll',12191:'Warmwasser Sparen Soll',12122:'Legionellenprogramm Start (Rohcode)',12123:'Legionellenprogramm Dauer',12124:'Legionellenprogramm Soll',
+ 12190:'Warmwasser Komfort Soll',12191:'Warmwasser Sparen Soll',12122:'Legionellenprogramm Wochentagsmaske',12123:'Legionellenprogramm Start (Rohcode)',12124:'Legionellenprogramm Dauer',12125:'Legionellenprogramm Solltemperatur',
  3995:'Motor 1 Position geschätzt',3996:'Motor 2 Position geschätzt',3997:'Motor 3 Position geschätzt',3998:'Ausgangsbitmaske High',3999:'Ausgangsbitmaske Low',
  5997:'M-Bus Baudrate',5998:'M-Bus Kommando (nur lesen)',5999:'M-Bus Status'
 }

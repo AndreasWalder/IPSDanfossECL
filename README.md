@@ -1,4 +1,4 @@
-# IPSDanfossECL 0.2
+# IPSDanfossECL 0.3
 
 Eigenständiges, passives Modul für IP-Symcon >= 8.1 und Danfoss ECL Comfort 310 mit
 Applikationsschlüssel **P330.15**. Kein Wechsel der Regelstrategie, keine Modbus-
@@ -32,6 +32,57 @@ oder KNX-Schreibbefehle. Unabhängig von IPSAdaptiveHeating 0.23.
    normalisierter Wert, Qualität und Zeitstempel enthalten. Eine weitere
    Anpassung von IPSAdaptiveHeating ist **noch nicht enthalten**; die bestehende
    Version und ihre Archive bleiben unverändert.
+
+## Automatischer Vollscan (ab 0.3)
+
+Nach dem Modulupdate Gateway und P330.15-Bestätigung kontrollieren, Änderungen
+übernehmen und **Vollscan starten / fortsetzen (alle Register)** drücken.
+Die bestehende PNU-Auswahlliste muss nicht geändert werden.
+
+- Der Vollscan berücksichtigt alle 828 eindeutigen PNUs des Katalogs (831
+  Definitionen). 652 PNUs besitzen eine eindeutig lesbare Definition; S6
+  bleibt im Interesse der Datenqualität ausgeschlossen. Netzwerk-, Befehls-,
+  reservierte und nicht eindeutig dokumentierte Register bleiben Metadaten.
+- Bestehende gültige Quellen werden übernommen, nicht verändert. Bei mehreren
+  numerischen Kindern hat das native `Value`-Ident Vorrang; zusätzlich
+  umgerechnete Variablen bleiben erhalten. Bei mehreren Adressinstanzen wird
+  nur eine eindeutig gültige Quelle verwendet. Wenn mehrere aktuell gültig
+  sind, bleibt die Zuordnung mehrdeutig.
+- Pro Test ein neues, zunächst verstecktes natives Leseobjekt mit Poller 0;
+  höchstens eine aktive Prüfung und ein expliziter Lesevorgang pro Timer-Tick
+  (3 Sekunden). Zwei frische, dekodierbare Werte pro Lesefunktion sind nötig,
+  auch bei einem echten Nullwert. Bei Bedarf wird FC03 statt FC04 (bzw.
+  umgekehrt) getestet. Fehlende Antwort ist nicht gleichbedeutend mit
+  einem defekten oder nicht eingebauten Bauteil.
+- Nicht antwortende bestehende Adressen können eine separat geprüfte
+  alternative Leseinstanz erhalten. Die ursprüngliche Adresse, ihre ID,
+  Kinder und Archive bleiben unverändert. Neu bestätigte Instanzen werden
+  sichtbar und regelmäßig gelesen (relevante Live-Signale ca. 60 Sekunden,
+  sonst stündlich, abhängig von der Auswertungseinstellung).
+- Nicht bestätigte temporäre Testobjekte werden verworfen. Bevor ein
+  vollständig nicht antwortendes Objekt gelöscht wird, muss ein anderer,
+  unabhängig abgefragter Referenzfühler frisch antworten. Veränderte,
+  referenzierte, verlinkte oder archivierte Testobjekte bleiben geschützt;
+  sie werden im JSON als solche gekennzeichnet. Automatisch gelöscht
+  werden ausschließlich eindeutig diesem Scan zugehörige temporäre Objekte.
+- M-Bus-Werte werden erst nach Prüfung von Adresse und Datensatztyp 0–3
+  angelegt. Nicht bestätigte Zählerlayouts werden dokumentiert, aber nicht
+  blind abgefragt. Keine M-Bus-Suche oder Regler-Schreibbefehle.
+- Bei fehlenden frischen Referenzwerten, Profilkonflikt, Gatewaywechsel oder
+  Konfigurationsfehler wird der Vollscan pausiert. Das Gleiche gilt bei
+  Übernahme von Einstellungen bzw. einem Neustart. Start/Fortsetzen nimmt
+  die gespeicherte Prüfung wieder auf. Reset verwirft die laufende Prüfung
+  (wenn sicher möglich nur ihr temporäres Objekt); vorhandene und bereits
+  bestätigte Instanzen bleiben erhalten. Nach Abschluss kann ein neuer Lauf
+  gestartet werden, um nicht bestätigte Register erneut zu prüfen.
+- Der Scan benötigt je nach Zahl der Antworten mehrere Stunden; die
+  Variable **Vollscan Fortschritt** zeigt den Stand. **Vollscan Ergebnisse
+  (JSON)** enthält sämtliche Zustände, Antwortversuche, Funktionscodes,
+  Zeiten und IDs. Der Gesamtexport enthält denselben Prüfbericht.
+- Das Gesamt-JSON enthält seit 0.3 zusätzlich bis zu 48 Stunden
+  Stundenaggregate vorhandener relevanter Archive. S6-Archivdaten sind
+  ausdrücklich nicht zur Heizungsanalyse freigegeben. Keine automatische
+  Änderung von Archivlogging oder Heizungsreglern.
 
 ## Zuordnung der Referenzinstallation (Beispiel)
 
@@ -73,7 +124,7 @@ Exportierte Live-Messdaten sind zur persönlichen Analyse bestimmt, nicht zur Ve
   Keine tatsächlichen Konfigurationswerte aus der exportierten ECL-Datei.
 - Erkennung vorhandener ModBus-Adressinstanzen über das gewählte Gateway
   (keine Namensheuristik), Abgleich von PNU, Datentyp, Faktor, Byte-/Wortreihenfolge,
-  VariableUpdated, Poller sowie Instanzstatus. Doppelte Quellen sind mehrdeutig.
+  VariableUpdated, Poller sowie Instanzstatus. Mehrere zugleich gültige Quellen sind mehrdeutig.
 - PNU = Modbus-Adresse + 1. FC04 standardmäßig, wahlweise FC03 für neue Adressen.
 - Fühler, Sollwerte, Heizkurve, Regelkreise, Zeitprogramme (drei Perioden pro Tag),
   Ferienprogramm-Metadaten, Optimierung, Begrenzung, Alarmmasken, Fühlerüberwachung,
@@ -126,8 +177,8 @@ Exportierte Live-Messdaten sind zur persönlichen Analyse bestimmt, nicht zur Ve
 
 `python3 tests/validate.py`: Katalog, Struktur, Einheiten, Offset,
 Wochentagsbereiche, JSON-Dateien sowie statische Lese-Sicherheitsprüfung.
-PHP-Tests und PHP-Lint sind als GitHub Actions
-vorbereitet, konnten in der Arbeitsumgebung ohne PHP-Laufzeit noch nicht
-ausgeführt werden. Keine Installation oder Live-Abfrage am tatsächlichen
-Symcon-Regler erfolgt. Vor einer produktiven Registeranlage zuerst PHP-Lint und
-Tests ausführen und zunächst den reinen Auswertemodus verwenden.
+PHP 8.4: Lint, Modelltests, Exporttests und simulierte Discovery-Tests.
+Die Tests prüfen auch FC04/FC03-Fallback, echte Nullwerte, Quellenauswahl,
+Pausierung bei Verbindungsverlust sowie Schutz bestehender/referenzierter
+Objekte. Keine Installation oder Live-Abfrage am tatsächlichen Symcon-Regler
+erfolgt. Vor der ersten Vollprüfung bestehende Live-Werte kontrollieren.

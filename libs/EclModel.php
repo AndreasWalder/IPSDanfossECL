@@ -17,6 +17,14 @@ final class EclModel
         if ($data === null) $data = json_decode(file_get_contents(__DIR__.'/../config/p33015.json'),true,512,JSON_THROW_ON_ERROR);
         return $data;
     }
+    public static function discoveryOrder(): array {
+        // Read meter configuration before dependent values, then important live signals.
+        $priority=[2060,2061,2062,2063,10201,10204,10203,10205,11254,10210,12260,
+            6000,6001,6002,6003,6006,6007,6008,6010,6012,6014,
+            3995,3996,4006,4007,4010,4013,11175,11177,11178,11180,11181,12122,12123,12124,12125];
+        for ($i=1;$i<5;$i++) { $b=6000+$i*50; array_push($priority,$b,$b+1,$b+2); }
+        return array_values(array_unique(array_merge($priority,self::defaultSelection(),array_map('intval',array_keys(self::catalog()['registers'])))));
+    }
     public static function lookup(int $pnu): ?array {
         $items=self::catalog()['registers'][$pnu]??[];
         if (count($items)!==1) return null;
@@ -64,6 +72,7 @@ final class EclModel
         if ($m['unit']==='°C' && $m['divisor']===100 && in_array($raw,[-6400,19200],true)) {
             return array_replace($result,['quality'=>'sensor_invalid','note'=>'ECL Grenz-/Fehlerwert, nicht als Temperatur verwenden']);
         }
+        if (in_array($m['pnu'],range(3110,3375),true) && in_array($m['groupId'],[10,35,60],true) && self::clock($raw)===null) return array_replace($result,['quality'=>'invalid_schedule_time']);
         if ($m['pnu']===10206) return array_replace($result,['quality'=>'sensor_unconfirmed','note'=>'S6 nicht als verifizierter Rücklauffühler freigegeben']);
         // Meter XML limits are generic placeholders, not actual ranges for 32-bit counters.
         if ($m['words']===1 && is_numeric($m['minRaw']) && is_numeric($m['maxRaw']) && ($raw<(float)$m['minRaw'] || $raw>(float)$m['maxRaw']))

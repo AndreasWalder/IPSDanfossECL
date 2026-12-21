@@ -4,6 +4,7 @@ declare(strict_types=1);
 class IPSModuleStrict {
     public int $InstanceID=1000;
     public array $values=[];
+    public function ReadAttributeString(string $key): string {return '{}';}
     public array $properties=['GatewayID'=>2000,'Monitor'=>true,'Interval'=>60,'ConfirmP33015'=>true,'ReadFunction'=>4,'SelectedPNUs'=>'10204,10206,2060'];
     public function ReadPropertyInteger(string $key): int {return $this->properties[$key];}
     public function ReadPropertyBoolean(string $key): bool {return $this->properties[$key];}
@@ -31,6 +32,7 @@ function IPS_GetInstanceListByModuleID(string $id): array {
 function IPS_GetChildrenIDs(int $id): array {return $id===3001?[4001,5001]:[$id+1000];}
 function IPS_VariableExists(int $id): bool {return in_array($id,[4001,4002,4003,4004,5001],true);}
 function IPS_GetVariable(int $id): array {return ['VariableType'=>$id===5001?3:2,'VariableUpdated'=>in_array($id,[4002,4004],true)?0:time()-5,'VariableChanged'=>time()-8];}
+function IPS_GetObject(int $id): array {return ['ObjectIdent'=>$id===4001?'Value':''];}
 function IPS_GetName(int $id): string {return 'Fixture '.$id;}
 function GetValue(int $id) {
     if ($id===4001) return 41.6;
@@ -42,13 +44,13 @@ function IPS_SemaphoreLeave(string $key): void {}
 function AC_GetLoggingStatus(int $archive,int $id): bool {return $id===4001;}
 function AC_GetAggregationType(int $archive,int $id): int {return 0;}
 function AC_GetAggregatedValues(int $archive,int $id,int $level,int $start,int $end,int $limit): array {
-    ensure($level===1&&$limit===8&&$end-$start===7*86400,'bounded daily archive');
+    ensure(($level===1&&$limit===8&&$end-$start===7*86400)||($level===0&&$limit===49&&$end-$start===48*3600),'bounded archive');
     return [['TimeStamp'=>$start,'Avg'=>41.6,'Min'=>40,'Max'=>43,'Count'=>12,'Secret'=>'secret-fixture-not-exportable']];
 }
 $m=new IPSDanfossECL();
 $json=$m->ExportAnalysis();$out=json_decode($json,true,512,JSON_THROW_ON_ERROR);
 ensure($m->values['AnalysisExport']===$json,'stored output matches return');
-ensure($out['version']==='0.2'&&$out['schemaVersion']===1,'export schema');
+ensure($out['version']==='0.3'&&$out['schemaVersion']===2,'export schema');
 ensure(count($out['nativeAddresses'])===4,'all native sources included');
 ensure($out['sections']['LiveData']['registers'][10204]['value']===41.6,'fresh source');
 ensure($out['sections']['LiveData']['registers'][10206]['reason']==='never_updated','never read sensor flag');
@@ -59,7 +61,8 @@ ensure(count($out['catalog']['registers'])===828,'complete catalog');
 ensure($out['summary']['nativeInstances']===4&&$out['summary']['selectedPNUs']===3,'summary counts');
 ensure(!str_contains($json,'secret-fixture-not-exportable')&&!str_contains($json,'fixture-host.invalid'),'no credentials, socket IP or string values');
 ensure($out['archive']['values'][0]['status']==='ok'&&$out['archive']['values'][0]['daily'][0]['Avg']===41.6,'daily archive from existing log');
-ensure($out['archive']['values'][1]['status']==='not_logged','unlogged source');
+ensure($out['archive']['values'][0]['hourlyLast48h'][0]['Avg']===41.6,'hourly archive');
+ensure($out['archive']['values'][1]['status']==='not_logged'&&!$out['archive']['values'][1]['useForHeatingAnalysis'],'unlogged S6 excluded');
 ensure($out['nativeAddresses'][0]['pnu']===2060,'sorted native list');
 $m->properties['GatewayID']=0;
 $bad=json_decode($m->ExportAnalysis(),true,512,JSON_THROW_ON_ERROR);

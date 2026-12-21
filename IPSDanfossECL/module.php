@@ -1,10 +1,12 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/../libs/EclModel.php';
+require_once __DIR__.'/../libs/EclDiscovery.php';
 
 class IPSDanfossECL extends IPSModuleStrict
 {
-    private const VERSION = '0.2';
+    private const VERSION = '0.3';
+    use EclDiscovery;
 
     public function Create(): void {
         parent::Create();
@@ -25,11 +27,18 @@ class IPSDanfossECL extends IPSModuleStrict
         $this->RegisterVariableString('Alarms','Alarme und Fühlerüberwachung (JSON)',[],85);
         $this->RegisterVariableString('PlantSignals','Anlagensignale für IPSAdaptiveHeating (JSON)',[],90);
         $this->RegisterVariableString('AnalysisExport','Gesamtanalyse für ChatGPT (JSON)',[],100);
+        $this->RegisterAttributeString('DiscoveryState','{}');
+        $this->RegisterVariableString('DiscoveryProgress','Vollscan Fortschritt',[],105);
+        $this->RegisterVariableString('DiscoveryReport','Vollscan Ergebnisse (JSON)',[],110);
+        $this->RegisterTimer('DiscoveryTimer',0,'IPSECL_DiscoveryTick($_IPS["TARGET"]);');
         $this->RegisterTimer('ScanTimer',0,'IPSECL_Scan($_IPS["TARGET"]);');
     }
     public function ApplyChanges(): void {
         parent::ApplyChanges();
         $this->SetTimerInterval('ScanTimer',0);
+        $this->SetTimerInterval('DiscoveryTimer',0);
+        $discovery=$this->discoveryState();
+        if (($discovery['status']??'')==='running') { $discovery['status']='paused'; $discovery['reason']='configuration_or_restart'; $this->saveDiscovery($discovery); }
         $ok=$this->gatewayOK();
         $this->SetStatus($ok?102:104);
         $this->SetValue('Catalog',EclModel::json(EclModel::catalog()));
@@ -47,6 +56,7 @@ class IPSDanfossECL extends IPSModuleStrict
         foreach (IPS_GetInstanceListByModuleID(EclModel::ADDRESS_MODULE) as $id) {
             $inst=IPS_GetInstance($id);
             if ((int)$inst['ConnectionID']!==$gateway) continue;
+            if (str_starts_with((string)(IPS_GetObject($id)['ObjectIdent']??''),'ECLProbe_')) continue;
             $cfg=json_decode(IPS_GetConfiguration($id),true);
             if (!is_array($cfg)||!in_array((int)($cfg['ReadFunctionCode']??0),[3,4],true)) continue;
             $pnu=($cfg['ReadAddress']??-2)+1;
@@ -62,11 +72,17 @@ class IPSDanfossECL extends IPSModuleStrict
         if (!EclModel::eligible($m)) return array_replace($row,['quality'=>'metadata_only']);
         if (!$rows) return $row;
         $row['candidates']=array_map(static function($x){return ['instanceId'=>$x['instanceId'],'variableIds'=>$x['variableIds'],'name'=>$x['name']];},$rows);
-        if (count($rows)!==1 || count($rows[0]['variableIds'])!==1) return array_replace($row,['quality'=>'ambiguous_source']);
-        $s=$rows[0];$c=$s['config'];$id=$s['variableIds'][0];
+        if (count($rows)!==1) {
+            $choices=array_map(fn($candidate)=>$this->source([$candidate],$m,$gateway),$rows);
+            $valid=array_values(array_filter($choices,static fn($r)=>$r['quality']==='ok'));
+            if (count($valid)===1) return array_replace($valid[0],['candidates'=>$row['candidates'],'note'=>'Einzige gültige Quelle unter mehreren Adressinstanzen']);
+            return array_replace($row,['quality'=>'ambiguous_source','candidateQualities'=>array_column($choices,'quality')]);
+        }
+        $s=$rows[0];$c=$s['config'];$id=$this->nativeValue($s['instanceId'],$s['variableIds']);
+        if (!$id) return array_replace($row,['quality'=>'ambiguous_source']);
         $meta=IPS_GetVariable($id);$updated=(int)$meta['VariableUpdated'];
         $row=array_replace($row,['instanceId'=>$s['instanceId'],'variableId'=>$id,'updated'=>$updated,'ageSeconds'=>$updated>0?max(0,time()-$updated):null,
-            'configuredFactor'=>$c['Factor']??null,'expectedDivisor'=>$m['divisor'],'nativeName'=>$s['name'],'nativeWriteEnabled'=>(int)($c['WriteFunctionCode']??0)!==0]);
+            'additionalVariableIds'=>array_values(array_diff($s['variableIds'],[$id])),'configuredFactor'=>$c['Factor']??null,'expectedDivisor'=>$m['divisor'],'nativeName'=>$s['name'],'nativeWriteEnabled'=>(int)($c['WriteFunctionCode']??0)!==0]);
         if ($s['status']!==102 || !($gateway['active']??false)) return array_replace($row,['quality'=>'instance_inactive']);
         if ($m['words']===2 && ($gateway['swapWords']??true)) return array_replace($row,['quality'=>'word_order_mismatch']);
         $poller=(int)($c['Poller']??0);
@@ -112,13 +128,14 @@ class IPSDanfossECL extends IPSModuleStrict
         return ($addr['quality']??'')==='ok'&&($typ['quality']??'')==='ok'&&$addr['value']<255&&in_array((int)$typ['value'],[0,1,2,3],true);
     }
     private function plan(array $index,array $rows,array $identity): array {
-        $result=[];
-        foreach ($this->selected() as $pnu) {
+        $result=[];$discoveryResults=$this->discoveryState()['results']??[];
+        foreach ($this->plannedPNUs() as $pnu) {
             $m=EclModel::lookup($pnu);
             if ($m===null) {$result[]=['pnu'=>$pnu,'state'=>'unknown_or_ambiguous_metadata'];continue;}
             $state='ready';
             if (!EclModel::eligible($m)) $state='metadata_only';
             elseif (isset($index[$pnu])) $state=count($index[$pnu])===1?'existing':'duplicate_existing';
+            elseif (isset($discoveryResults[$pnu]) && $discoveryResults[$pnu]['state']==='discarded') $state='discarded_by_discovery';
             elseif ($identity['profileState']==='mismatch') $state='profile_mismatch';
             // Existing observation works even if profile is not live verified; creating needs a human confirmation.
             elseif (!$this->ReadPropertyBoolean('ConfirmP33015')) $state='confirm_profile_first';
@@ -141,7 +158,7 @@ class IPSDanfossECL extends IPSModuleStrict
     private function scanAndPublish(): array {
         if (!$this->gatewayOK()) throw new RuntimeException('Gateway nicht ausgewählt oder ungültig');
         $index=$this->index();$gateway=$this->gatewayInfo();$rows=[];$unmapped=[];
-        $wanted=array_unique(array_merge(array_keys($index),$this->selected(),EclModel::STARTER,[36,2099]));
+        $wanted=array_unique(array_merge(array_keys($index),$this->plannedPNUs(),EclModel::STARTER,[36,2099]));
         foreach ($wanted as $pnu) {
             $m=EclModel::lookup((int)$pnu);
             if ($m===null) {
@@ -187,19 +204,21 @@ class IPSDanfossECL extends IPSModuleStrict
             $history=[];
             try {$history=$this->exportArchive($native,$generated);} catch(Throwable $e) {$history=['status'=>'archive_unavailable'];$issues[]='archive_export_failed';}
             $plan=$snapshot['sections']['RegisterPlan']??[];
-            $result=['schema'=>'IPSDanfossECL.AnalysisExport','schemaVersion'=>1,'version'=>self::VERSION,
+            $result=['schema'=>'IPSDanfossECL.AnalysisExport','schemaVersion'=>2,'version'=>self::VERSION,
                 'generatedAt'=>date(DATE_ATOM,$generated),'instanceId'=>$this->InstanceID,
                 'status'=>$snapshot['status'],'issues'=>$issues,'configuration'=>$configuration,
                 'summary'=>['nativeInstances'=>count($native),'selectedPNUs'=>count($configuration['SelectedPNUs']),
+                    'plannedPNUs'=>count($plan),'discoveryCounts'=>$this->discoveryState()['counts']??[],
                     'planCounts'=>array_count_values(array_column($plan,'state')),
                     'qualityCounts'=>$snapshot['sections']['LiveData']['counts']??[]],
                 'sections'=>$snapshot['sections'],'nativeAddresses'=>$native,'archive'=>$history,
+                'discovery'=>$this->discoveryState(),
                 'catalog'=>EclModel::catalog(),'privacy'=>['gateway_network_configuration_included'=>false,
                     'credentials_included'=>false,'native_string_values_included'=>false],
                 'notes'=>['Modbus values are cached Symcon values, not a new polling request.',
                     'Never-updated variables have null cachedValue; do not infer zero.',
                     'Archive daily values are in the native variable scale and may contain historical invalid sensor values.',
-                    'No existing instance, archive, or controller setting was changed.']];
+                    'Export does not modify existing addresses, archive, or controller settings. Discovery creates only its own read-only instances.']];
             $json=EclModel::json($result);
             $this->SetValue('AnalysisExport',$json);
             return $json;
@@ -233,10 +252,10 @@ class IPSDanfossECL extends IPSModuleStrict
                     } catch(Throwable $e) {$state='read_error';}
                 } elseif (!in_array($type,[0,1,2],true)) $state='string_or_other_not_exported';
                 $variables[]=['variableId'=>$child,'type'=>$type,'updated'=>$updated,'changed'=>$changed,
-                    'ageSeconds'=>$updated>0?max(0,time()-$updated):null,'state'=>$state,'cachedValue'=>$value];
+                    'ident'=>(string)(IPS_GetObject($child)['ObjectIdent']??''),'ageSeconds'=>$updated>0?max(0,time()-$updated):null,'state'=>$state,'cachedValue'=>$value];
             }
             $native[]=['instanceId'=>$id,'name'=>IPS_GetName($id),'status'=>(int)$inst['InstanceStatus'],
-                'pnu'=>$pnu,'config'=>$safe,'variables'=>$variables];
+                'pnu'=>$pnu,'temporaryProbe'=>str_starts_with((string)(IPS_GetObject($id)['ObjectIdent']??''),'ECLProbe_'),'config'=>$safe,'variables'=>$variables];
         }
         usort($native,static function($a,$b){return (($a['pnu']??PHP_INT_MAX)<=>($b['pnu']??PHP_INT_MAX))?:($a['instanceId']<=>$b['instanceId']);});
         return $native;
@@ -244,7 +263,7 @@ class IPSDanfossECL extends IPSModuleStrict
     private function exportArchive(array $native,int $end): array {
         $start=$end-7*86400;
         $result=['status'=>'ok','start'=>$start,'end'=>$end,'days'=>7,'aggregationLevel'=>1,'maxRecordsPerVariable'=>8,
-            'scope'=>'Relevant temperature, setpoint, output and meter sources; only existing logged variables.',
+            'scope'=>'Relevant temperature, setpoint, output and meter sources; only existing logged variables. S6 archives are diagnostic only.',
             'values'=>[]];
         $archives=IPS_GetInstanceListByModuleID('{43192F0B-135B-4CE7-A0A7-1475603F3060}');
         if (!$archives) return array_replace($result,['status'=>'no_archive']);
@@ -252,12 +271,12 @@ class IPSDanfossECL extends IPSModuleStrict
             3995,3996,4006,4007,4010,4013,4201,4202,4211,4212,6006,6007,6008,6010,6012,6014];
         $seen=[];$queried=0;
         foreach ($native as $entry) {
-            if (!in_array($entry['pnu'],$priority,true)) continue;
+            if (($entry['temporaryProbe']??false)||!in_array($entry['pnu'],$priority,true)) continue;
             foreach ($entry['variables'] as $v) {
                 $id=$v['variableId'];
                 if (isset($seen[$id])||!in_array($v['type'],[0,1,2],true)) continue;
                 $seen[$id]=true;
-                $row=['pnu'=>$entry['pnu'],'variableId'=>$id,'nativeConfig'=>$entry['config'],'status'=>'not_logged','archiveId'=>null,'daily'=>[]];
+                $row=['pnu'=>$entry['pnu'],'variableId'=>$id,'nativeConfig'=>$entry['config'],'status'=>'not_logged','archiveId'=>null,'daily'=>[],'hourlyLast48h'=>[],'useForHeatingAnalysis'=>$entry['pnu']!==10206];
                 if ($queried>=48) {$row['status']='export_limit';$result['values'][]=$row;continue;}
                 $queried++;
                 try {
@@ -274,6 +293,18 @@ class IPSDanfossECL extends IPSModuleStrict
                             if ($clean) $row['daily'][]=$clean;
                         }
                         $row['status']=$row['daily']?'ok':'logged_no_data';
+                        // Hourly snapshots around recent temperature excursions, without enabling logging.
+                        if (in_array($entry['pnu'],[10201,10203,10204,10205,10210,11201,11254,15253,12260,3995,3996,4006,4007,4010,4013,6008,6010],true)) {
+                            try {
+                                $hours=AC_GetAggregatedValues($archive,$id,0,$end-48*3600,$end,49);
+                                if (is_array($hours)) foreach ($hours as $record) {
+                                    $clean=[];
+                                    foreach (['TimeStamp','Avg','Min','Max','MinTime','MaxTime','Duration','Count'] as $key)
+                                        if (isset($record[$key])&&is_numeric($record[$key])&&is_finite((float)$record[$key])) $clean[$key]=$record[$key]+0;
+                                    if ($clean) $row['hourlyLast48h'][]=$clean;
+                                }
+                            } catch(Throwable $ignored) {}
+                        }
                         break;
                     }
                 } catch(Throwable $e) {$row['status']='read_error';}
@@ -286,6 +317,7 @@ class IPSDanfossECL extends IPSModuleStrict
         $this->Scan();return GetValue($this->GetIDForIdent('RegisterPlan'));
     }
     public function CreateSelected(): string {
+        if (in_array(($this->discoveryState()['status']??''),['running','paused'],true)) return 'Bitte zuerst den Vollscan abschließen.';
         if (!$this->gatewayOK()||!$this->ReadPropertyBoolean('ConfirmP33015')) return 'Zuerst Gateway und Applikation P330.15 bestätigen.';
         if (!IPS_SemaphoreEnter('IPSECL_Create_'.$this->InstanceID,1000)) return 'Registeranlage läuft bereits.';
         try {
@@ -295,7 +327,7 @@ class IPSDanfossECL extends IPSModuleStrict
             if (!$g['active']||!empty($g['swapWords'])) return 'Gateway nicht aktiv oder Wortreihenfolge nicht Standard; keine Anlage.';
             $done=[];$errors=[];$count=0;
             foreach ($plan as $entry) {
-                if ($entry['state']!=='ready'||$count>=12) continue;
+                if ($entry['state']!=='ready'||$count>=12||!in_array($entry['pnu'],$this->selected(),true)) continue;
                 if (isset($this->index()[$entry['pnu']])) continue;
                 $id=0;$count++;
                 try {
@@ -330,7 +362,7 @@ class IPSDanfossECL extends IPSModuleStrict
     }
     private function plantSignals(array $rows,array $identity): array {
         $signals=[];
-        foreach (['outside'=>10201,'s3'=>10203,'s4'=>10204,'s5'=>10205,'s5target'=>15255,'s6'=>10206,'s10'=>10210,'s3target'=>15253,'s4target'=>11254,'s10target'=>12260,'meterFlow'=>6008,'meterPower'=>6010,'meterEnergy'=>6014] as $signal=>$pnu) {
+        foreach (['outside'=>10201,'outsideFiltered'=>11201,'s3'=>10203,'s4'=>10204,'s5'=>10205,'s5target'=>15255,'s6'=>10206,'s10'=>10210,'s3target'=>15253,'s4target'=>11254,'s10target'=>12260,'meterSupply'=>6006,'meterReturn'=>6007,'meterFlow'=>6008,'meterPower'=>6010,'meterVolume'=>6012,'meterEnergy'=>6014,'heatingCurve'=>11175,'heatingFlowMin'=>11177,'heatingFlowMax'=>11178,'heatingMode'=>4201,'heatingStatus'=>4211,'hotWaterMode'=>4202,'hotWaterStatus'=>4212] as $signal=>$pnu) {
             $r=$rows[$pnu]??[];
             $signals[$signal]=['pnu'=>$pnu,'variableId'=>$r['variableId']??null,'value'=>($r['quality']??'')==='ok'?$r['value']:null,'quality'=>$r['quality']??'missing','unit'=>$r['unit']??null,'updated'=>$r['updated']??null];
         }

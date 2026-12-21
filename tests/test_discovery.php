@@ -1,0 +1,87 @@
+<?php
+declare(strict_types=1);
+// Synthetic Symcon API: no hardware, no actual polling or object changes.
+class IPSModuleStrict {
+    public int $InstanceID=1000;
+    public array $values=[],$attributes=['DiscoveryState'=>'{}'],$timers=[];
+    public array $properties=['GatewayID'=>2000,'Monitor'=>true,'Interval'=>60,'ConfirmP33015'=>true,'ReadFunction'=>4,'SelectedPNUs'=>'10204'];
+    public function ReadPropertyInteger(string $key): int {return $this->properties[$key];}
+    public function ReadPropertyBoolean(string $key): bool {return $this->properties[$key];}
+    public function ReadPropertyString(string $key): string {return $this->properties[$key];}
+    public function ReadAttributeString(string $key): string {return $this->attributes[$key];}
+    public function WriteAttributeString(string $key,string $v): void {$this->attributes[$key]=$v;}
+    public function SetValue(string $key,$value): void {$this->values[$key]=$value;}
+    public function SetTimerInterval(string $key,int $value): void {$this->timers[$key]=$value;}
+}
+require __DIR__.'/../IPSDanfossECL/module.php';
+function ensure($c,string $m): void {if (!$c) throw new RuntimeException($m);}
+function fixtureConfig(int $pnu,int $fc=4): array {return EclModel::nativeConfig(EclModel::lookup($pnu),$fc,60);}
+$objects=[
+    2000=>['module'=>EclModel::GATEWAY_MODULE,'parent'=>0,'connection'=>0,'ident'=>'Gateway','config'=>['DeviceID'=>15,'SwapWords'=>false],'status'=>102],
+    3000=>['module'=>EclModel::ADDRESS_MODULE,'parent'=>9999,'connection'=>2000,'ident'=>'existing','config'=>fixtureConfig(10204),'status'=>102],
+    4000=>['parent'=>3000,'ident'=>'Value','value'=>37.2,'updated'=>time()-1,'type'=>2],
+    4001=>['parent'=>3000,'ident'=>'Derived','value'=>999.0,'updated'=>time()-1,'type'=>2],
+];
+$nextId=5000;$reads=[];$deleted=[];$blocked=[];$gatewayActive=true;
+function IPS_InstanceExists(int $id): bool {global $objects;return isset($objects[$id]['module']);}
+function IPS_GetInstance(int $id): array {global $objects,$gatewayActive;$o=$objects[$id];return ['ModuleInfo'=>['ModuleID'=>$o['module']],'ConnectionID'=>$o['connection'],'InstanceStatus'=>$id===2000&&!$gatewayActive?104:$o['status']];}
+function IPS_GetObject(int $id): array {global $objects;$o=$objects[$id];return ['ObjectIdent'=>$o['ident'],'ParentID'=>$o['parent']];}
+function IPS_GetName(int $id): string {global $objects;return $objects[$id]['name']??'Fixture';}
+function IPS_GetConfiguration(int $id): string {global $objects;return json_encode($objects[$id]['config']);}
+function IPS_GetInstanceListByModuleID(string $mid): array {global $objects;return array_keys(array_filter($objects,fn($o)=>($o['module']??'')===$mid));}
+function IPS_GetInstanceList(): array {global $objects;return array_keys(array_filter($objects,fn($o)=>isset($o['module'])));}
+function IPS_GetChildrenIDs(int $id): array {global $objects;return array_keys(array_filter($objects,fn($o)=>$o['parent']===$id));}
+function IPS_VariableExists(int $id): bool {global $objects;return isset($objects[$id]['type']);}
+function IPS_GetVariable(int $id): array {global $objects;$o=$objects[$id];return ['VariableType'=>$o['type'],'VariableUpdated'=>$o['updated'],'VariableChanged'=>$o['updated']];}
+function GetValue(int $id) {global $objects;return $objects[$id]['value'];}
+function IPS_CreateInstance(string $mid): int {global $objects,$nextId;$id=$nextId++;$objects[$id]=['module'=>$mid,'parent'=>0,'connection'=>0,'ident'=>'','config'=>[],'status'=>102];return $id;}
+function IPS_SetParent(int $id,int $parent): bool {global $objects;$objects[$id]['parent']=$parent;return true;}
+function IPS_SetIdent(int $id,string $ident): bool {global $objects;$objects[$id]['ident']=$ident;return true;}
+function IPS_SetName(int $id,string $name): bool {global $objects;$objects[$id]['name']=$name;return true;}
+function IPS_SetHidden(int $id,bool $hidden): bool {global $objects;$objects[$id]['hidden']=$hidden;return true;}
+function IPS_SetConfiguration(int $id,string $cfg): bool {global $objects;ensure($id>=5000,'never change existing configuration');$objects[$id]['config']=json_decode($cfg,true);return true;}
+function IPS_ConnectInstance(int $id,int $gateway): bool {global $objects;ensure($id>=5000,'only new probe connects');$objects[$id]['connection']=$gateway;return true;}
+function IPS_DisconnectInstance(int $id): bool {global $objects;$objects[$id]['connection']=0;return true;}
+function IPS_ApplyChanges(int $id): bool {
+    global $objects,$nextId;ensure($id>=5000,'only new probe applied');
+    ensure($objects[$id]['config']['WriteFunctionCode']===0,'no write configuration');
+    if (!IPS_GetChildrenIDs($id)) $objects[$nextId++]=['parent'=>$id,'ident'=>'Value','value'=>0,'updated'=>0,'type'=>1];
+    return true;
+}
+function ModBus_RequestRead(int $id): bool {
+    global $objects,$reads;
+    $c=$objects[$id]['config'];ensure($c['Poller']===0&&$c['WriteFunctionCode']===0,'probe manual read only');
+    $pnu=$c['ReadAddress']+1;$fc=$c['ReadFunctionCode'];$reads[]=[$pnu,$fc];
+    if ($pnu!==4007||$fc!==3) return false;
+    $vid=IPS_GetChildrenIDs($id)[0];$objects[$vid]['value']=0;$objects[$vid]['updated']=time();return true;
+}
+function IPS_DeleteVariable(int $id): bool {global $objects,$deleted;ensure($id>=5000,'never delete existing variables');$deleted[]=$id;unset($objects[$id]);return true;}
+function IPS_DeleteInstance(int $id): bool {global $objects,$deleted;ensure($id>=5000&&!IPS_GetChildrenIDs($id),'only new empty instance deleted');$deleted[]=$id;unset($objects[$id]);return true;}
+function IPS_GetLinkList(): array {return [];}
+function IPS_GetEventList(): array {return [];}
+function IPS_GetReferenceList(int $id): array {global $blocked;return $blocked;}
+function IPS_SemaphoreEnter(string $key,int $timeout): bool {return true;}
+function IPS_SemaphoreLeave(string $key): void {}
+$m=new IPSDanfossECL();
+ensure(str_contains($m->StartDiscovery(),'gestartet'),'start');
+$s=json_decode($m->attributes['DiscoveryState'],true);
+ensure(count($s['queue'])===828,'every catalog PNU scheduled');
+$s['queue']=[10204,4007,4008,4009,10206];$m->attributes['DiscoveryState']=json_encode($s);
+function state(): array {global $m;return json_decode($m->attributes['DiscoveryState'],true);}
+function step(): void {global $m;$m->DiscoveryTick();}
+step();ensure(state()['results'][10204]['state']==='existing_valid'&&state()['results'][10204]['variableId']===4000,'native Value chosen despite derived variable');
+ensure(state()['probe']['pnu']===4007,'first probe');
+step();step();ensure(state()['probe']['fc']===3,'fallback FC03');
+step();sleep(1);step();
+ensure(state()['results'][4007]['state']==='accepted'&&state()['results'][4007]['fc']===3,'fresh zero accepted after two FC03 reads');
+$accepted=state()['results'][4007]['instanceId'];ensure(IPS_InstanceExists($accepted)&&$objects[$accepted]['config']['Poller']>=60000,'accepted source polls');
+step();$failed=state()['probe']['id'];step();step();step();step();
+ensure(state()['probe']['awaitHeartbeat']===true&&IPS_InstanceExists($failed),'no deletion prior to independent fresh reference');
+$gatewayActive=false;step();ensure(state()['status']==='paused'&&IPS_InstanceExists($failed),'gateway outage pauses without deletion');
+$gatewayActive=true;ensure(str_contains($m->StartDiscovery(),'fortgesetzt'),'resume');
+$objects[4000]['updated']=time()+1;step();ensure(!IPS_InstanceExists($failed)&&state()['results'][4008]['state']==='discarded','unconfirmed temporary probe discarded');
+step();$protected=state()['probe']['id'];$blocked=[IPS_GetChildrenIDs($protected)[0]];step();step();step();step();$objects[4000]['updated']=time()+1;step();
+ensure(IPS_InstanceExists($protected)&&state()['results'][4009]['state']==='protected_probe','referenced probe preserved');
+step();ensure(state()['results'][10206]['state']==='existing_or_sensor_protected'&&state()['status']==='complete','S6 excluded and scan complete');
+ensure(IPS_InstanceExists(3000)&&$objects[4000]['value']===37.2&&$objects[4001]['value']===999.0,'old objects untouched');
+echo "Discovery checks OK\n";
