@@ -8,7 +8,7 @@ require_once __DIR__.'/../libs/EclDashboard.php';
 
 class IPSDanfossECL extends IPSModuleStrict
 {
-    private const VERSION = '0.8';
+    private const VERSION = '0.9';
     private const EXPORT_MAX_BYTES = 900000;
     use EclDiscovery;
     use EclMigration;
@@ -18,6 +18,7 @@ class IPSDanfossECL extends IPSModuleStrict
         parent::Create();
         $this->RegisterPropertyInteger('GatewayID',0);
         $this->RegisterPropertyBoolean('ConsumptionEnabled',false);
+        $this->RegisterPropertyBoolean('ConsumptionLegacyRetired',false);
         $this->RegisterPropertyInteger('ConsumptionArchiveID',17597);
         $this->RegisterPropertyInteger('ConsumptionCounterID',55983);
         $this->RegisterPropertyInteger('ConsumptionTodayID',59458);
@@ -245,6 +246,8 @@ class IPSDanfossECL extends IPSModuleStrict
             try {$history=$this->exportArchive($native,$generated);} catch(Throwable $e) {$history=['status'=>'archive_unavailable'];$issues[]='archive_export_failed';}
             $supplemental=[];
             try {$supplemental=$this->exportSupplemental($native);} catch(Throwable $e) {$supplemental=['status'=>'inventory_failed'];$issues[]='supplemental_inventory_failed';}
+            $consumption=json_decode((string)$this->GetValue('ConsumptionReport'),true)?:['mode'=>'not_calculated'];
+            if (in_array($consumption['mode']??'', ['error','blocked_legacy_events'],true)) $issues[]='consumption_'.$consumption['mode'];
             $plan=$snapshot['sections']['RegisterPlan']??[];
             $result=['schema'=>'IPSDanfossECL.AnalysisExport','schemaVersion'=>3,'version'=>self::VERSION,
                 'generatedAt'=>date(DATE_ATOM,$generated),'instanceId'=>$this->InstanceID,
@@ -254,7 +257,7 @@ class IPSDanfossECL extends IPSModuleStrict
                     'planCounts'=>array_count_values(array_column($plan,'state')),
                     'qualityCounts'=>$snapshot['sections']['LiveData']['counts']??[]],
                 'sections'=>$snapshot['sections'],'nativeAddresses'=>$native,'archive'=>$history,
-                'consumption'=>json_decode((string)$this->GetValue('ConsumptionReport'),true)?:['mode'=>'not_calculated'],
+                'consumption'=>$consumption,
                 'supplementalVariables'=>$supplemental,
                 'discovery'=>$this->compactDiscovery($this->discoveryState()),
                 'catalog'=>$this->compactCatalog(),'privacy'=>['gateway_network_configuration_included'=>false,

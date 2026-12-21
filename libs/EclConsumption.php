@@ -86,8 +86,17 @@ trait EclConsumption
             $parent=(int)(IPS_GetObject($id)['ParentID']??0);
             if (IPS_InstanceExists($parent)&&strtoupper((string)IPS_GetInstance($parent)['ModuleInfo']['ModuleID'])===EclModel::ADDRESS_MODULE)
                 throw new RuntimeException('consumption_target_is_native_modbus');
-            if ($script<=1||!IPS_ScriptExists($script)||(int)(IPS_GetObject($script)['ParentID']??0)!==$id)
+            if ($script>1&&IPS_ScriptExists($script)) {
+                if ((int)(IPS_GetObject($script)['ParentID']??0)!==$id)
+                    throw new RuntimeException('legacy_script_identity_unconfirmed');
+                $target['legacyScriptState']='present_verified';
+            } elseif ($this->ReadPropertyBoolean('ConsumptionLegacyRetired')) {
+                // Missing legacy scripts are allowed ONLY after explicit operator confirmation.
+                // Keep the configured ID for audit; never automatically remove scripts/events.
+                $target['legacyScriptState']='retired_confirmed';
+            } else {
                 throw new RuntimeException('legacy_script_identity_unconfirmed');
+            }
             // Check every direct legacy script beneath the output, including the selected one.
             $events=[];
             foreach (IPS_GetChildrenIDs($id) as $child) {

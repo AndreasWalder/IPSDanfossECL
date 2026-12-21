@@ -2,7 +2,7 @@
   "elements": [
     {
       "type": "Label",
-      "caption": "v0.8 · ECL Comfort 310 / P330.15 · Nur lesend, Bestandsübernahme und Verbrauchsauswertung"
+      "caption": "v0.9 · ECL Comfort 310 / P330.15 · Nur lesend, Bestandsübernahme und Verbrauchsauswertung"
     },
     {
       "type": "SelectObject",
@@ -119,13 +119,18 @@
           "caption": "Altes Berechnungsskript – gestern"
         },
         {
+          "type": "CheckBox",
+          "name": "ConsumptionLegacyRetired",
+          "caption": "Alte Berechnungsskripte endgültig entfernt – keine weiteren Schreiber (manuell geprüft)"
+        },
+        {
           "type": "ValidationTextBox",
           "name": "ConsumptionTimezone",
           "caption": "Zeitzone der Tagesgrenzen (z. B. Europe/Vienna)"
         },
         {
           "type": "Label",
-          "caption": "Vorhandene IDs prüfen und Einstellungen übernehmen. Vorschau erstellen, alte Ereignisse deaktivieren, erst danach Verbrauchsauswertung aktivieren. Skripte und Variablen nicht löschen. Keine Regler-Schreibbefehle."
+          "caption": "Vorhandene IDs prüfen und Einstellungen übernehmen. Vorschau erstellen, alte Ereignisse deaktivieren. Nur wenn alte Skripte endgültig entfernt wurden und keine externen Schreiber bestehen, Entfernung ausdrücklich bestätigen. Erst danach Verbrauchsauswertung aktivieren. Vorhandene Verbrauchsvariablen behalten. Keine Regler-Schreibbefehle."
         }
       ]
     }

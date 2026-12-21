@@ -35,7 +35,7 @@ final class EclDashboard
         $h.='<h3>Verbrauch heute und gestern</h3><div class="cards">';
         foreach (['today'=>'Heute','yesterday'=>'Gestern'] as $k=>$label) {
             $r=$consumption['periods'][$k]??[];$v=$r['valueKWh']??null;$ok=($r['quality']??'')==='ok'&&is_numeric($v);
-            $h.='<div class="card'.($ok?'':' bad').'"><small>'.$label.'</small><strong>'.($ok?$e(number_format((float)$v,2,',','.').' kWh'):'—').'</strong><small>'.$e($consumption['mode']??'Noch keine Vorschau').' · ID '.$e($consumption['targets'][$k]['id']??'—').' · '.$e($consumption['at']??'').'</small></div>';
+            $h.='<div class="card'.($ok?'':' bad').'"><small>'.$label.'</small><strong>'.($ok?$e(number_format((float)$v,2,',','.').' kWh'):'—').'</strong><small>'.$e($consumption['mode']??'Noch keine Vorschau').(isset($consumption['quality'])?' · '.$e($consumption['quality']):'').' · ID '.$e($consumption['targets'][$k]['id']??'—').' · '.$e($consumption['at']??'').'</small></div>';
         }
         $h.='</div>';
         foreach ($groups as $title=>$items) {

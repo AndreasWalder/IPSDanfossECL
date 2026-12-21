@@ -1,4 +1,4 @@
-# IPSDanfossECL 0.8
+# IPSDanfossECL 0.9
 
 Eigenständiges, passives Modul für IP-Symcon >= 8.1 und Danfoss ECL Comfort 310 mit
 Applikationsschlüssel **P330.15**. Kein Wechsel der Regelstrategie, keine Modbus-
@@ -75,6 +75,25 @@ Skalierung 0,1, Logging und die passiven Float-Ziele geprüft.
   Float-Variablen werden aktualisiert; keine Modbus-Schreibbefehle. Vorschau und
   Gesamtanalyse verändern diese Werte nicht. Zurückwechseln: Modul-Auswertung
   deaktivieren, anschließend die alten Skriptereignisse wieder aktivieren.
+
+## Alte Verbrauchsskripte endgültig entfernen (0.9)
+
+Wenn die beiden bisherigen Berechnungsskripte nach erfolgreicher Übernahme
+manuell gelöscht wurden, fordert das Modul eine ausdrückliche Bestätigung.
+Vorher Sicherung erstellen, externe Skripte/Ereignisse und Verweise auf die
+alten Skripte prüfen und veraltete Schreiber beenden. Die Zielvariablen und
+ihre IDs unbedingt behalten. Verbrauchsauswertung zunächst deaktivieren,
+die Option **Alte Berechnungsskripte endgültig entfernt – keine weiteren
+Schreiber (manuell geprüft)** auswählen, Einstellungen übernehmen und
+Verbrauchsvorschau erstellen. Erst bei korrekten Werten wieder aktivieren.
+Die alte Skript-ID darf als Nachweis konfiguriert bleiben (oder 0 sein, falls
+die Auswahl in Symcon leer ist). Bestehende ausgewählte Skripte müssen wie
+bisher direkt zur jeweiligen Zielvariable gehören. Aktive Ereignisse unter
+den Zielvariablen oder ihren direkten Skripten blockieren weiterhin.
+Keine automatische Löschung, keine Änderungen an bestehenden Referenzen.
+Externe Schreiber sind vom Betreiber zu prüfen; der Modulcheck kann sie
+nicht vollständig erkennen. Die Gesamtanalyse meldet Verbrauchsfehler auch
+in der übergeordneten Hinweis-Liste.
 
 ## Bestandsübernahme (0.7)
 
