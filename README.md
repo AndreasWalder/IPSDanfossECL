@@ -1,4 +1,4 @@
-# IPSDanfossECL 0.7
+# IPSDanfossECL 0.8
 
 Eigenständiges, passives Modul für IP-Symcon >= 8.1 und Danfoss ECL Comfort 310 mit
 Applikationsschlüssel **P330.15**. Kein Wechsel der Regelstrategie, keine Modbus-
@@ -32,6 +32,49 @@ oder KNX-Schreibbefehle. Unabhängig von IPSAdaptiveHeating 0.23.
    normalisierter Wert, Qualität und Zeitstempel enthalten. Eine weitere
    Anpassung von IPSAdaptiveHeating ist **noch nicht enthalten**; die bestehende
    Version und ihre Archive bleiben unverändert.
+
+## Verständliche Statusseite und vollständiger Modulbestand (0.8)
+
+Die Live-Übersicht zeigt Fernwärme, Fußbodenheizung, Warmwasser, Führungskreis,
+Reglerausgänge, Verbrauch, Zeitprogramme und Alarmstatus in getrennten Bereichen.
+Alle Register sind zusätzlich nach ihrer Funktionsgruppe aufklappbar, mit
+Wert, Rohwert, Qualität, Bedeutung und Variablen-ID. Nicht gelesene Daten
+sind keine Nullwerte. Der Gesamtanalyseexport enthält zusätzlich alle
+nicht bereits in den nativen Adressinstanzen enthaltenen Variablen unter der
+Modulinstanz und verifizierte bestehende Verbrauchsvariablen. Große Modul-JSONs
+werden per Referenz ausgewiesen, nicht redundant kopiert; beliebige String-
+Inhalte werden aus Datenschutzgründen nicht exportiert.
+
+## Fernwärmeverbrauch mit vorhandenen Variablen (0.8)
+
+Die zwei bisherigen berechneten Float-Variablen bleiben erhalten. Es werden
+keine neuen Verbrauchs-IDs erzeugt, keine Archive oder Profile verändert und
+keine Skripte oder Ereignisse gelöscht. Installationsvorschlag: Archiv 17597,
+PNU 6014 / Zähler 55983, heute 59458 (Skript 21940), gestern 12046 (Skript 54388).
+Die Funktion ist standardmäßig deaktiviert. Alle IDs und die Zeitzone sind
+konfigurierbar; beim Aktivieren werden Zählerzuordnung, kWh-Layout (Typ 0/2),
+Skalierung 0,1, Logging und die passiven Float-Ziele geprüft.
+
+* Heute: frischer Zählerstand minus letzter archivierter Zählerstand an der
+  heutigen lokalen Mitternachtsgrenze.
+* Gestern: Differenz der letzten archivierten Zählerstände an den beiden
+  Mitternachtsgrenzen. Keine Stundenmittelwerte, kein pauschales 24h-Intervall.
+* Zeitpunkte stammen aus den Rohdaten. Ohne Messung genau um Mitternacht wird
+  der letzte vorhandene Stand verwendet (Abtast-/Zeitzuordnungsunsicherheit).
+  Fehlende/sehr alte Grenzwerte (>48h), Zählerrückgänge, widersprüchliche Daten
+  oder auf 10.000 Datensätze begrenzte Abfragen werden nicht als 0 kWh ausgegeben.
+  Bei einer ungültigen Periode bleibt der bisherige Wert dieser Zielvariable
+  unverändert und der Status zeigt den Grund.
+* Zunächst **Verbrauchsvorschau erstellen**. In der JSON-Variable stehen
+  Ziel-IDs, bisherige und berechnete Werte, Grenzstände und Ereignisstatus.
+  Anschließend beide alten Skriptereignisse manuell deaktivieren (nicht löschen)
+  und die Verbrauchsauswertung aktivieren. Alte Skripte auch nicht manuell
+  ausführen oder über andere externe Ereignisse starten. Aktive Ereignisse
+  unter den Zielvariablen oder ihren Skripten blockieren die Übernahme.
+* Eigener Timer alle 60 Sekunden. Nur die beiden explizit ausgewählten passiven
+  Float-Variablen werden aktualisiert; keine Modbus-Schreibbefehle. Vorschau und
+  Gesamtanalyse verändern diese Werte nicht. Zurückwechseln: Modul-Auswertung
+  deaktivieren, anschließend die alten Skriptereignisse wieder aktivieren.
 
 ## Bestandsübernahme (0.7)
 

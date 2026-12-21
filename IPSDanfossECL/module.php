@@ -3,17 +3,28 @@ declare(strict_types=1);
 require_once __DIR__.'/../libs/EclModel.php';
 require_once __DIR__.'/../libs/EclDiscovery.php';
 require_once __DIR__.'/../libs/EclMigration.php';
+require_once __DIR__.'/../libs/EclConsumption.php';
+require_once __DIR__.'/../libs/EclDashboard.php';
 
 class IPSDanfossECL extends IPSModuleStrict
 {
-    private const VERSION = '0.7';
+    private const VERSION = '0.8';
     private const EXPORT_MAX_BYTES = 900000;
     use EclDiscovery;
     use EclMigration;
+    use EclConsumption;
 
     public function Create(): void {
         parent::Create();
         $this->RegisterPropertyInteger('GatewayID',0);
+        $this->RegisterPropertyBoolean('ConsumptionEnabled',false);
+        $this->RegisterPropertyInteger('ConsumptionArchiveID',17597);
+        $this->RegisterPropertyInteger('ConsumptionCounterID',55983);
+        $this->RegisterPropertyInteger('ConsumptionTodayID',59458);
+        $this->RegisterPropertyInteger('ConsumptionYesterdayID',12046);
+        $this->RegisterPropertyInteger('ConsumptionTodayScriptID',21940);
+        $this->RegisterPropertyInteger('ConsumptionYesterdayScriptID',54388);
+        $this->RegisterPropertyString('ConsumptionTimezone','Europe/Vienna');
         $this->RegisterPropertyInteger('MigrationSourceRoot',0);
         $this->RegisterPropertyBoolean('MigrationAllowWritable',false);
         $this->RegisterAttributeString('MigrationApproval','{}');
@@ -40,12 +51,16 @@ class IPSDanfossECL extends IPSModuleStrict
         $this->RegisterVariableString('DiscoveryReport','Vollscan Ergebnisse (JSON)',[],110);
         $this->RegisterVariableString('MigrationPlan','Übernahmeplan (JSON)',[],120);
         $this->RegisterVariableString('MigrationJournal','Übernahmejournal (JSON)',[],125);
+        $this->RegisterVariableString('ConsumptionStatus','Fernwärmeverbrauch – Status',[],130);
+        $this->RegisterVariableString('ConsumptionReport','Fernwärmeverbrauch (JSON)',[],135);
+        $this->RegisterTimer('ConsumptionTimer',0,'IPSECL_RefreshConsumption($_IPS["TARGET"]);');
         $this->RegisterTimer('DiscoveryTimer',0,'IPSECL_DiscoveryTick($_IPS["TARGET"]);');
         $this->RegisterTimer('ScanTimer',0,'IPSECL_Scan($_IPS["TARGET"]);');
     }
     public function ApplyChanges(): void {
         parent::ApplyChanges();
         $this->SetTimerInterval('ScanTimer',0);
+        $this->SetTimerInterval('ConsumptionTimer',0);
         $this->SetTimerInterval('DiscoveryTimer',0);
         $discovery=$this->discoveryState();
         if (($discovery['status']??'')==='running') { $discovery['status']='paused'; $discovery['reason']='configuration_or_restart'; $this->saveDiscovery($discovery); }
@@ -54,7 +69,15 @@ class IPSDanfossECL extends IPSModuleStrict
         $this->SetValue('Catalog',EclModel::json(EclModel::catalog()));
         if (!$ok) {$this->SetValue('Status','Bitte vorhandenes Danfoss ModBus Gateway auswählen.');return;}
         if ($this->ReadPropertyBoolean('Monitor')) $this->SetTimerInterval('ScanTimer',max(30,min(3600,$this->ReadPropertyInteger('Interval')))*1000);
-        if (IPS_GetKernelRunlevel()===KR_READY) $this->Scan();
+        if ($this->ReadPropertyBoolean('ConsumptionEnabled')) $this->SetTimerInterval('ConsumptionTimer',60000);
+        else {
+            $this->SetValue('ConsumptionStatus','Deaktiviert – Vorschau möglich, alte Variablen unverändert');
+            $this->SetValue('ConsumptionReport',EclModel::json(['at'=>date(DATE_ATOM),'mode'=>'disabled']));
+        }
+        if (IPS_GetKernelRunlevel()===KR_READY) {
+            $this->Scan();
+            if ($this->ReadPropertyBoolean('ConsumptionEnabled')) $this->RefreshConsumption();
+        }
     }
     private function gatewayOK(): bool {
         $id=$this->ReadPropertyInteger('GatewayID');
@@ -191,7 +214,7 @@ class IPSDanfossECL extends IPSModuleStrict
             'Schedules'=>EclModel::schedule($rows),'Limiter'=>EclModel::limiter($rows),
             'PlantSignals'=>$this->plantSignals($rows,$identity),'Alarms'=>EclModel::alarms($rows)];
         foreach ($sections as $ident=>$data) $this->SetValue($ident,EclModel::json($data));
-        $this->SetValue('Dashboard',$this->render($report,$plan));
+        $this->SetValue('Dashboard',EclDashboard::render($report,$plan,json_decode((string)$this->GetValue('ConsumptionReport'),true)?:[]));
         $nativeCount=array_sum(array_map('count',$index));
         $status=sprintf('%d Native Adressen · %d valide Messwerte · %s · nur lesend',$nativeCount,$counts['ok']??0,$identity['profileState']);
         $this->SetValue('Status',$status);
@@ -220,6 +243,8 @@ class IPSDanfossECL extends IPSModuleStrict
             try {$native=$this->exportNative();} catch(Throwable $e) {$issues[]='native_inventory_failed';}
             $history=[];
             try {$history=$this->exportArchive($native,$generated);} catch(Throwable $e) {$history=['status'=>'archive_unavailable'];$issues[]='archive_export_failed';}
+            $supplemental=[];
+            try {$supplemental=$this->exportSupplemental($native);} catch(Throwable $e) {$supplemental=['status'=>'inventory_failed'];$issues[]='supplemental_inventory_failed';}
             $plan=$snapshot['sections']['RegisterPlan']??[];
             $result=['schema'=>'IPSDanfossECL.AnalysisExport','schemaVersion'=>3,'version'=>self::VERSION,
                 'generatedAt'=>date(DATE_ATOM,$generated),'instanceId'=>$this->InstanceID,
@@ -229,6 +254,8 @@ class IPSDanfossECL extends IPSModuleStrict
                     'planCounts'=>array_count_values(array_column($plan,'state')),
                     'qualityCounts'=>$snapshot['sections']['LiveData']['counts']??[]],
                 'sections'=>$snapshot['sections'],'nativeAddresses'=>$native,'archive'=>$history,
+                'consumption'=>json_decode((string)$this->GetValue('ConsumptionReport'),true)?:['mode'=>'not_calculated'],
+                'supplementalVariables'=>$supplemental,
                 'discovery'=>$this->compactDiscovery($this->discoveryState()),
                 'catalog'=>$this->compactCatalog(),'privacy'=>['gateway_network_configuration_included'=>false,
                     'credentials_included'=>false,'native_string_values_included'=>false],
@@ -455,22 +482,43 @@ class IPSDanfossECL extends IPSModuleStrict
         }
         return ['timestamp'=>date(DATE_ATOM),'profileState'=>$identity['profileState'],'signals'=>$signals,'pumpCandidates'=>$pumps];
     }
-    private function render(array $report,array $plan): string {
-        $esc=static function($v): string {return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');};
-        $h='<div style="font:14px system-ui;color:inherit;padding:12px"><h2>Danfoss ECL Comfort 310</h2>';
-        $h.='<p>Profil P330.15 · Nur lesend · '. $esc($report['identity']['profileState']).' · '.$esc($report['timestamp']).'</p>';
-        $h.='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px">';
-        foreach ([10201,10203,10204,10205,10210,11254,12260,6008,6010,6014] as $n) {
-            $r=$report['registers'][$n]??[];$ok=($r['quality']??'')==='ok';
-            $h.='<div style="border:1px solid #87909a88;border-radius:8px;padding:12px"><div style="font-size:12px;opacity:.8">'.$esc($r['label']??$n).'</div><strong style="font-size:21px">'.($ok?$esc(number_format((float)$r['value'],1,',','.').' '.$r['unit']):'—').'</strong><div style="font-size:11px;opacity:.8">'.$esc($r['quality']??'missing').'</div></div>';
+    /** All variables in the module branch not already represented by nativeAddresses.
+     *  Never duplicate huge JSON payloads or export arbitrary string contents. */
+    private function exportSupplemental(array $native): array
+    {
+        $represented=[];
+        foreach ($native as $entry) foreach ($entry['variables'] as $v) $represented[$v['variableId']]=true;
+        $ownRefs=['Status'=>'status','Dashboard'=>'Danfoss Live-Übersicht','LiveData'=>'sections.LiveData','RegisterPlan'=>'sections.RegisterPlan',
+            'DeviceInfo'=>'sections.DeviceInfo','Schedules'=>'sections.Schedules','Limiter'=>'sections.Limiter','Catalog'=>'catalog (compact)',
+            'Alarms'=>'sections.Alarms','PlantSignals'=>'sections.PlantSignals','AnalysisExport'=>'self','AnalysisExportStatus'=>'export status',
+            'DiscoveryProgress'=>'discovery','DiscoveryReport'=>'discovery (compact)','MigrationPlan'=>'separate JSON','MigrationJournal'=>'separate JSON',
+            'ConsumptionStatus'=>'consumption status','ConsumptionReport'=>'consumption'];
+        $todo=IPS_GetChildrenIDs($this->InstanceID);$seen=[];$items=[];$external=[];
+        // Include explicitly associated legacy outputs even if the old Leistung
+        // folder has not yet been moved into the module.
+        try {foreach ($this->consumptionTargets() as $t) {$todo[]=$t['id'];$external[$t['id']]=true;}} catch(Throwable $ignored) {}
+        while ($todo&&count($seen)<5000) {
+            $id=(int)array_pop($todo);
+            if ($id<=0||isset($seen[$id])) continue;
+            $seen[$id]=true;
+            if (!IPS_ObjectExists($id)) continue;
+            $o=IPS_GetObject($id);
+            foreach (IPS_GetChildrenIDs($id) as $child) $todo[]=$child;
+            if (isset($represented[$id])||!IPS_VariableExists($id)) continue;
+            $meta=IPS_GetVariable($id);$type=(int)$meta['VariableType'];$updated=(int)$meta['VariableUpdated'];
+            $item=['variableId'=>$id,'parentId'=>(int)($o['ParentID']??0),'name'=>IPS_GetName($id),
+                'ident'=>(string)($o['ObjectIdent']??''),'type'=>$type,'updated'=>$updated,'value'=>null,
+                'state'=>$updated>0?'cached':'never_updated','source'=>isset($external[$id])?'configured_consumption_target':'module_subtree'];
+            if (isset($ownRefs[$item['ident']])&&$item['parentId']===$this->InstanceID) {
+                $item['state']='report_reference';$item['includedIn']=$ownRefs[$item['ident']];
+            } elseif ($updated>0&&in_array($type,[0,1,2],true)) {
+                $value=GetValue($id);
+                if (is_bool($value)||is_int($value)||(is_float($value)&&is_finite($value))) $item['value']=$value;
+                else $item['state']='invalid_numeric_value';
+            } elseif ($type===3) $item['state']='string_not_exported';
+            $items[]=$item;
         }
-        $h.='</div><p>S6 nicht als FBH-Rücklauf verwenden. Relaisstatus ist kein Nachweis für Wasserfluss oder Pumpendrehung.</p>';
-        $h.='<h3>Vorhandene Quellen / Register</h3><div style="overflow:auto"><table style="width:100%;border-collapse:collapse"><tr><th align="left">PNU · Parameter</th><th align="left">Wert</th><th align="left">Qualität</th><th align="left">Variable</th></tr>';
-        foreach ($report['registers'] as $r) {
-            $v=$r['quality']==='ok'?($r['display']??(string)$r['value'].' '.$r['unit']):'—';
-            $h.='<tr><td style="padding:5px;border-bottom:1px solid #8883">'.$esc($r['pnu'].' · '.$r['label']).'</td><td>'.$esc($v).'</td><td>'.$esc($r['quality']).'</td><td>'.$esc($r['variableId']??'—').'</td></tr>';
-        }
-        $ready=count(array_filter($plan,static function($x){return $x['state']==='ready';}));
-        return $h.'</table></div><p>Weitere anlegbare Register in der Auswahl: '.$ready.'. Vollständiger Katalog und Plan als JSON.</p></div>';
+        usort($items,static fn($a,$b)=>$a['variableId']<=>$b['variableId']);
+        return ['status'=>$todo?'limit_reached':'ok','nativeVariablesAlreadyIncluded'=>count($represented),'count'=>count($items),'items'=>$items];
     }
 }

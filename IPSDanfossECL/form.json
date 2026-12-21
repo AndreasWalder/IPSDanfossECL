@@ -2,7 +2,7 @@
   "elements": [
     {
       "type": "Label",
-      "caption": "v0.7 · ECL Comfort 310 / P330.15 · Nur lesend, Vollscan und sichere Bestandsübernahme"
+      "caption": "v0.8 · ECL Comfort 310 / P330.15 · Nur lesend, Bestandsübernahme und Verbrauchsauswertung"
     },
     {
       "type": "SelectObject",
@@ -78,6 +78,56 @@
           "caption": "Nur vollständige native Modbus-Adressinstanzen am ausgewählten Gateway verschieben. Variablen-IDs, Archiv, Profile, Links und Konfiguration bleiben erhalten. Keine Löschung. Pfadbasierte Skripte und Visualisierungen nach Übernahme prüfen. Zuerst Einstellungen übernehmen."
         }
       ]
+    },
+    {
+      "type": "ExpansionPanel",
+      "caption": "Fernwärmeverbrauch – bestehende Variablen übernehmen",
+      "items": [
+        {
+          "type": "CheckBox",
+          "name": "ConsumptionEnabled",
+          "caption": "Verbrauch in vorhandene Variablen schreiben (erst nach Vorschau und Deaktivierung alter Skriptereignisse)"
+        },
+        {
+          "type": "SelectObject",
+          "name": "ConsumptionArchiveID",
+          "caption": "Archiv Control"
+        },
+        {
+          "type": "SelectObject",
+          "name": "ConsumptionCounterID",
+          "caption": "Kumulativer Wärmezähler (PNU 6014, kWh)"
+        },
+        {
+          "type": "SelectObject",
+          "name": "ConsumptionTodayID",
+          "caption": "Bestehende Float-Variable – heute"
+        },
+        {
+          "type": "SelectObject",
+          "name": "ConsumptionYesterdayID",
+          "caption": "Bestehende Float-Variable – gestern"
+        },
+        {
+          "type": "SelectObject",
+          "name": "ConsumptionTodayScriptID",
+          "caption": "Altes Berechnungsskript – heute"
+        },
+        {
+          "type": "SelectObject",
+          "name": "ConsumptionYesterdayScriptID",
+          "caption": "Altes Berechnungsskript – gestern"
+        },
+        {
+          "type": "ValidationTextBox",
+          "name": "ConsumptionTimezone",
+          "caption": "Zeitzone der Tagesgrenzen (z. B. Europe/Vienna)"
+        },
+        {
+          "type": "Label",
+          "caption": "Vorhandene IDs prüfen und Einstellungen übernehmen. Vorschau erstellen, alte Ereignisse deaktivieren, erst danach Verbrauchsauswertung aktivieren. Skripte und Variablen nicht löschen. Keine Regler-Schreibbefehle."
+        }
+      ]
     }
   ],
   "actions": [
@@ -142,6 +192,20 @@
       "type": "Button",
       "caption": "Übernahme rückgängig machen (unveränderte Instanzen)",
       "onClick": "echo IPSECL_RollbackMigration($id);"
+    },
+    {
+      "type": "Button",
+      "caption": "Verbrauchsvorschau erstellen (keine Werte ändern)",
+      "onClick": "echo IPSECL_PreviewConsumption($id);"
+    },
+    {
+      "type": "Button",
+      "caption": "Verbrauch jetzt aktualisieren (nur nach Aktivierung)",
+      "onClick": "echo IPSECL_RefreshConsumption($id);"
+    },
+    {
+      "type": "Label",
+      "caption": "Verbrauchsergebnis mit Quellzeitpunkten, Fehlerstatus und alten/neuen Werten: Fernwärmeverbrauch (JSON). Aktive alte Ereignisse blockieren die Übernahme."
     }
   ]
 }

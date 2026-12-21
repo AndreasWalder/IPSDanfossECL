@@ -5,7 +5,7 @@ class IPSModuleStrict {
     public int $InstanceID=1000;
     public array $values=[],$attributes=['DiscoveryState'=>'{}'],$timers=[];
     public array $properties=['GatewayID'=>2000,'Monitor'=>true,'Interval'=>60,'ConfirmP33015'=>true,'ReadFunction'=>4,'SelectedPNUs'=>'10204'];
-    public function ReadPropertyInteger(string $key): int {return $this->properties[$key];}
+    public function ReadPropertyInteger(string $key): int {return $this->properties[$key]??0;}
     public function ReadPropertyBoolean(string $key): bool {return $this->properties[$key];}
     public function ReadPropertyString(string $key): string {return $this->properties[$key];}
     public function ReadAttributeString(string $key): string {return $this->attributes[$key];}
@@ -24,6 +24,7 @@ $objects=[
     4001=>['parent'=>3000,'ident'=>'Derived','value'=>999.0,'updated'=>time()-1,'type'=>2],
 ];
 $nextId=5000;$reads=[];$deleted=[];$blocked=[];$gatewayActive=true;$readPerInstance=[];
+function IPS_ObjectExists(int $id): bool {global $objects;return isset($objects[$id]);}
 function IPS_InstanceExists(int $id): bool {global $objects;return isset($objects[$id]['module']);}
 function IPS_GetInstance(int $id): array {global $objects,$gatewayActive;$o=$objects[$id];return ['ModuleInfo'=>['ModuleID'=>$o['module']],'ConnectionID'=>$o['connection'],'InstanceStatus'=>$id===2000&&!$gatewayActive?104:$o['status']];}
 function IPS_GetObject(int $id): array {global $objects;$o=$objects[$id];return ['ObjectIdent'=>$o['ident'],'ParentID'=>$o['parent']];}
@@ -104,7 +105,7 @@ $plan=json_decode($m->values['RegisterPlan'],true);
 $protectedPlan=array_values(array_filter($plan,fn($r)=>$r['pnu']===4009));
 ensure(count($protectedPlan)===1&&$protectedPlan[0]['state']==='protected_by_discovery','protected test never offered again for manual creation');
 ensure(max($readPerInstance)===1,'no instance reused for confirmation');
-ensure(json_decode($m->values['AnalysisExport'],true)['version']==='0.7','complete scan auto refreshes entire analysis JSON');
+ensure(json_decode($m->values['AnalysisExport'],true)['version']==='0.8','complete scan auto refreshes entire analysis JSON');
 // Large-installation regression: simulate all eligible catalog entries, with a large
 // discovery history and duplicated native variables, independent of user measurements.
 $large=state();$large['queue']=EclModel::discoveryOrder();$large['results']=[];
@@ -121,7 +122,7 @@ foreach ($large['queue'] as $pnu) {
 $large['cursor']=count($large['queue']);$m->attributes['DiscoveryState']=json_encode($large);
 $notice=$m->ExportAnalysisToVariable();
 $json=$m->values['AnalysisExport'];$out=json_decode($json,true,512,JSON_THROW_ON_ERROR);
-ensure($out['version']==='0.7'&&strlen($json)<900000&&strlen($notice)<250,'full installation respects both limits');
+ensure($out['version']==='0.8'&&strlen($json)<900000&&strlen($notice)<250,'full installation respects both limits');
 ensure(count($out['discovery']['results'])===828&&count($out['nativeAddresses'])>=652,'all discovered PNUs and native addresses retained');
 ensure(count($out['sections']['LiveData']['registers'])>=825,'all unambiguous register rows retained');
 ensure(isset($out['discovery']['results'][4007]['lastSample'])&&!isset($out['discovery']['results'][4007]['history']),'complete probe history available separately');
