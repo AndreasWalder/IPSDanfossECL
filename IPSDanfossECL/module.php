@@ -5,7 +5,7 @@ require_once __DIR__.'/../libs/EclDiscovery.php';
 
 class IPSDanfossECL extends IPSModuleStrict
 {
-    private const VERSION = '0.5';
+    private const VERSION = '0.6';
     private const EXPORT_MAX_BYTES = 900000;
     use EclDiscovery;
 
@@ -138,6 +138,7 @@ class IPSDanfossECL extends IPSModuleStrict
             if (!EclModel::eligible($m)) $state='metadata_only';
             elseif (isset($index[$pnu])) $state=count($index[$pnu])===1?'existing':'duplicate_existing';
             elseif (($discoveryState['strategy']??'')===self::DISCOVERY_STRATEGY && isset($discoveryResults[$pnu]) && $discoveryResults[$pnu]['state']==='discarded') $state='discarded_by_discovery';
+            elseif (($discoveryState['strategy']??'')===self::DISCOVERY_STRATEGY && ($discoveryResults[$pnu]['state']??'')==='protected_probe') $state='protected_by_discovery';
             elseif ($identity['profileState']==='mismatch') $state='profile_mismatch';
             // Existing observation works even if profile is not live verified; creating needs a human confirmation.
             elseif (!$this->ReadPropertyBoolean('ConfirmP33015')) $state='confirm_profile_first';
@@ -430,9 +431,12 @@ class IPSDanfossECL extends IPSModuleStrict
     }
     private function plantSignals(array $rows,array $identity): array {
         $signals=[];
-        foreach (['outside'=>10201,'outsideFiltered'=>11201,'s3'=>10203,'s4'=>10204,'s5'=>10205,'s5target'=>15255,'s6'=>10206,'s10'=>10210,'s3target'=>15253,'s4target'=>11254,'s10target'=>12260,'meterSupply'=>6006,'meterReturn'=>6007,'meterFlow'=>6008,'meterPower'=>6010,'meterVolume'=>6012,'meterEnergy'=>6014,'heatingCurve'=>11175,'heatingFlowMin'=>11177,'heatingFlowMax'=>11178,'heatingMode'=>4201,'heatingStatus'=>4211,'hotWaterMode'=>4202,'hotWaterStatus'=>4212] as $signal=>$pnu) {
+        foreach (['outside'=>10201,'outsideFiltered'=>11201,'s3'=>10203,'s4'=>10204,'s5'=>10205,'s5target'=>15255,'s6'=>10206,'s10'=>10210,'s3target'=>15253,'s4target'=>11254,'s10target'=>12260,'meterSupply'=>6006,'meterReturn'=>6007,'meterFlow'=>6008,'meterPower'=>6010,'meterVolume'=>6012,'meterEnergy'=>6014,'heatingCurve'=>11175,'heatingFlowMin'=>11177,'heatingFlowMax'=>11178,'heatingMode'=>4201,'heatingStatus'=>4211,'hotWaterMode'=>4202,'hotWaterStatus'=>4212,'m1Position'=>3995,'m2Position'=>3996,'m3Position'=>3997] as $signal=>$pnu) {
             $r=$rows[$pnu]??[];
             $signals[$signal]=['pnu'=>$pnu,'variableId'=>$r['variableId']??null,'value'=>($r['quality']??'')==='ok'?$r['value']:null,'quality'=>$r['quality']??'missing','unit'=>$r['unit']??null,'updated'=>$r['updated']??null];
+        }
+        foreach (['m1Position','m2Position','m3Position'] as $name) {
+            $signals[$name]['meaning']='estimated_position_not_physical_feedback';
         }
         // Documented generic P330 connections; not proven against the actual installation. No flow claim.
         $pumps=[];

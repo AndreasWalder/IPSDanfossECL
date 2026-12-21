@@ -75,10 +75,18 @@ final class EclModel
         if (in_array($m['pnu'],range(3110,3375),true) && in_array($m['groupId'],[10,35,60],true) && self::clock($raw)===null) return array_replace($result,['quality'=>'invalid_schedule_time']);
         if ($m['pnu']===10206) return array_replace($result,['quality'=>'sensor_unconfirmed','note'=>'S6 nicht als verifizierter Rücklauffühler freigegeben']);
         // Meter XML limits are generic placeholders, not actual ranges for 32-bit counters.
-        if ($m['words']===1 && is_numeric($m['minRaw']) && is_numeric($m['maxRaw']) && ($raw<(float)$m['minRaw'] || $raw>(float)$m['maxRaw']))
+        // P330.15 ECL Tool metadata caps estimated motor positions at 78.13%.
+        // Actual ECL snapshots exceed that value. Accept the physical percent
+        // display range for these read-only estimates, not the original limit
+        // as a control parameter. Keep the original catalog unchanged.
+        $motorPosition=in_array($m['pnu'],[3995,3996,3997],true)&&$m['unit']==='%'&&$m['divisor']===100;
+        if ($motorPosition) {
+            if ($raw<0||$raw>10000) return array_replace($result,['quality'=>'out_of_range']);
+            if ($raw>(float)$m['maxRaw']) $result['note']='ECL Tool Kataloggrenze überschritten; geschätzte Position im Anzeige-Bereich 0–100 %, keine physische Rückmeldung';
+        } elseif ($m['words']===1 && is_numeric($m['minRaw']) && is_numeric($m['maxRaw']) && ($raw<(float)$m['minRaw'] || $raw>(float)$m['maxRaw']))
             return array_replace($result,['quality'=>'out_of_range']);
         $result['value']=$actual; $result['quality']='ok';
-        if ($factor!==0.0 && abs($factor-1.0/$m['divisor'])>1e-8) $result['note']='Vorhandene Skalierung rückgerechnet; native Einstellung unverändert';
+        if ($factor!==0.0 && abs($factor-1.0/$m['divisor'])>1e-8) $result['note']=trim($result['note'].'; Vorhandene Skalierung rückgerechnet; native Einstellung unverändert','; ');
         if ($m['pnu']>=4201 && $m['pnu']<=4204) $result['display']=['Handbetrieb','Zeitprogramm','Komfort','Sparen','Frostschutz'][$raw]??'Unbekannt';
         if ($m['pnu']>=4211 && $m['pnu']<=4214) $result['display']=['Sparen','Vor-Komfort','Komfort','Vor-Sparen'][$raw]??'Unbekannt';
         if (($m['pnu']>=4020&&$m['pnu']<=4035)||($m['pnu']>=4060&&$m['pnu']<=4075)) {

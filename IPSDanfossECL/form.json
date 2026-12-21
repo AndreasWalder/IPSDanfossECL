@@ -2,7 +2,7 @@
   "elements": [
     {
       "type": "Label",
-      "caption": "v0.5 · ECL Comfort 310 / P330.15 · Nur lesend, automatischer Vollscan"
+      "caption": "v0.6 · ECL Comfort 310 / P330.15 · Nur lesend, automatischer Vollscan"
     },
     {
       "type": "SelectObject",

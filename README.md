@@ -1,4 +1,4 @@
-# IPSDanfossECL 0.5
+# IPSDanfossECL 0.6
 
 Eigenständiges, passives Modul für IP-Symcon >= 8.1 und Danfoss ECL Comfort 310 mit
 Applikationsschlüssel **P330.15**. Kein Wechsel der Regelstrategie, keine Modbus-
@@ -32,6 +32,17 @@ oder KNX-Schreibbefehle. Unabhängig von IPSAdaptiveHeating 0.23.
    normalisierter Wert, Qualität und Zeitstempel enthalten. Eine weitere
    Anpassung von IPSAdaptiveHeating ist **noch nicht enthalten**; die bestehende
    Version und ihre Archive bleiben unverändert.
+
+## Live-Datenkorrektur (0.6)
+
+- PNU 3995–3997: geschätzte Motorpositionen werden im Anzeige-Bereich 0–100 %
+  ausgewertet. Das ECL Tool liefert eine Katalog-Obergrenze von 78,13 %, die
+  von tatsächlich beobachteten ECL-Anzeigen überschritten wird. Die ursprüngliche
+  Definition bleibt unverändert; dies ist keine Freigabe zur Ventilansteuerung.
+- Die geschätzten Motorpositionen werden mit Quelle und Qualitätsstatus als
+  Anlagensignale exportiert. Geschützte Testinstanzen werden nicht erneut zur
+  manuellen Anlage angeboten.
+- Kein neuer Vollscan nötig. Bestehende Instanzen und Einstellungen bleiben bestehen.
 
 ## Kompakter Gesamtanalyseexport (0.5)
 

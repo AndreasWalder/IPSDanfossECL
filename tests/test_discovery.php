@@ -100,8 +100,11 @@ step();$protected=state()['probe']['id'];$blocked=[IPS_GetChildrenIDs($protected
 ensure(IPS_InstanceExists($protected)&&state()['results'][4009]['state']==='protected_probe','referenced probe preserved');
 step();ensure(state()['results'][10206]['state']==='existing_or_sensor_protected'&&state()['status']==='complete','S6 excluded and scan complete');
 ensure(IPS_InstanceExists(3000)&&$objects[4000]['value']===37.2&&$objects[4001]['value']===999.0,'old objects untouched');
+$plan=json_decode($m->values['RegisterPlan'],true);
+$protectedPlan=array_values(array_filter($plan,fn($r)=>$r['pnu']===4009));
+ensure(count($protectedPlan)===1&&$protectedPlan[0]['state']==='protected_by_discovery','protected test never offered again for manual creation');
 ensure(max($readPerInstance)===1,'no instance reused for confirmation');
-ensure(json_decode($m->values['AnalysisExport'],true)['version']==='0.5','complete scan auto refreshes entire analysis JSON');
+ensure(json_decode($m->values['AnalysisExport'],true)['version']==='0.6','complete scan auto refreshes entire analysis JSON');
 // Large-installation regression: simulate all eligible catalog entries, with a large
 // discovery history and duplicated native variables, independent of user measurements.
 $large=state();$large['queue']=EclModel::discoveryOrder();$large['results']=[];
@@ -118,7 +121,7 @@ foreach ($large['queue'] as $pnu) {
 $large['cursor']=count($large['queue']);$m->attributes['DiscoveryState']=json_encode($large);
 $notice=$m->ExportAnalysisToVariable();
 $json=$m->values['AnalysisExport'];$out=json_decode($json,true,512,JSON_THROW_ON_ERROR);
-ensure($out['version']==='0.5'&&strlen($json)<900000&&strlen($notice)<250,'full installation respects both limits');
+ensure($out['version']==='0.6'&&strlen($json)<900000&&strlen($notice)<250,'full installation respects both limits');
 ensure(count($out['discovery']['results'])===828&&count($out['nativeAddresses'])>=652,'all discovered PNUs and native addresses retained');
 ensure(count($out['sections']['LiveData']['registers'])>=825,'all unambiguous register rows retained');
 ensure(isset($out['discovery']['results'][4007]['lastSample'])&&!isset($out['discovery']['results'][4007]['history']),'complete probe history available separately');

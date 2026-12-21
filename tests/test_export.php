@@ -51,7 +51,7 @@ function AC_GetAggregatedValues(int $archive,int $id,int $level,int $start,int $
 $m=new IPSDanfossECL();
 $json=$m->ExportAnalysis();$out=json_decode($json,true,512,JSON_THROW_ON_ERROR);
 ensure($m->values['AnalysisExport']===$json,'stored output matches return');
-ensure($out['version']==='0.5'&&$out['schemaVersion']===3,'export schema');
+ensure($out['version']==='0.6'&&$out['schemaVersion']===3,'export schema');
 ensure(count($out['nativeAddresses'])===4,'all native sources included');
 ensure($out['sections']['LiveData']['registers'][10204]['value']===41.6,'fresh source');
 ensure($out['sections']['LiveData']['registers'][10206]['reason']==='never_updated','never read sensor flag');
@@ -72,6 +72,6 @@ ensure($bad['nativeAddresses']===[],'invalid gateway no previous sources');
 $m->properties['GatewayID']=2000;
 $notice=$m->ExportAnalysisToVariable();
 ensure(strlen($notice)<250&&str_contains($notice,'gespeichert'),'form returns short status, not JSON');
-ensure(json_decode($m->values['AnalysisExport'],true)['version']==='0.5','fresh JSON stored');
+ensure(json_decode($m->values['AnalysisExport'],true)['version']==='0.6','fresh JSON stored');
 ensure(str_contains($m->values['AnalysisExportStatus'],'Erfolgreich'),'visible status');
 echo "Export checks OK\n";
