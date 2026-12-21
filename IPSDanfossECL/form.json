@@ -2,7 +2,7 @@
   "elements": [
     {
       "type": "Label",
-      "caption": "v0.6 · ECL Comfort 310 / P330.15 · Nur lesend, automatischer Vollscan"
+      "caption": "v0.7 · ECL Comfort 310 / P330.15 · Nur lesend, Vollscan und sichere Bestandsübernahme"
     },
     {
       "type": "SelectObject",
@@ -58,6 +58,26 @@
           "caption": "Einstellungen zuerst übernehmen. PNU = Modbus-Adresse + 1. Der Vollscan prüft den gesamten Katalog; die manuelle Liste ist nur für die optionale Einzelanlage."
         }
       ]
+    },
+    {
+      "type": "ExpansionPanel",
+      "caption": "Bestehende Danfoss-Instanzen übernehmen",
+      "items": [
+        {
+          "type": "SelectObject",
+          "name": "MigrationSourceRoot",
+          "caption": "Bisherigen Danfoss-Ordner auswählen"
+        },
+        {
+          "type": "CheckBox",
+          "name": "MigrationAllowWritable",
+          "caption": "Auch bisher schreibfähige Adressen verschieben (Schreibfunktion bleibt unverändert)"
+        },
+        {
+          "type": "Label",
+          "caption": "Nur vollständige native Modbus-Adressinstanzen am ausgewählten Gateway verschieben. Variablen-IDs, Archiv, Profile, Links und Konfiguration bleiben erhalten. Keine Löschung. Pfadbasierte Skripte und Visualisierungen nach Übernahme prüfen. Zuerst Einstellungen übernehmen."
+        }
+      ]
     }
   ],
   "actions": [
@@ -103,6 +123,25 @@
       "type": "Button",
       "caption": "Bis zu 12 ausgewählte fehlende Leseinstanzen anlegen",
       "onClick": "echo IPSECL_CreateSelected($id);"
+    },
+    {
+      "type": "Button",
+      "caption": "Übernahmeplan erstellen (nur prüfen)",
+      "onClick": "echo IPSECL_PreviewMigration($id);"
+    },
+    {
+      "type": "Label",
+      "caption": "Übernahmeplan (JSON) zuerst prüfen; gültig 15 Minuten. Doppelte Adressen und Ident-Konflikte bleiben unberührt. Alten Ordner nicht löschen, solange die Rücknahme möglich bleiben soll."
+    },
+    {
+      "type": "Button",
+      "caption": "Geprüfte Übernahme ausführen (Instanzen verschieben)",
+      "onClick": "echo IPSECL_ExecuteMigration($id);"
+    },
+    {
+      "type": "Button",
+      "caption": "Übernahme rückgängig machen (unveränderte Instanzen)",
+      "onClick": "echo IPSECL_RollbackMigration($id);"
     }
   ]
 }

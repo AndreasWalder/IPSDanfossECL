@@ -2,16 +2,22 @@
 declare(strict_types=1);
 require_once __DIR__.'/../libs/EclModel.php';
 require_once __DIR__.'/../libs/EclDiscovery.php';
+require_once __DIR__.'/../libs/EclMigration.php';
 
 class IPSDanfossECL extends IPSModuleStrict
 {
-    private const VERSION = '0.6';
+    private const VERSION = '0.7';
     private const EXPORT_MAX_BYTES = 900000;
     use EclDiscovery;
+    use EclMigration;
 
     public function Create(): void {
         parent::Create();
         $this->RegisterPropertyInteger('GatewayID',0);
+        $this->RegisterPropertyInteger('MigrationSourceRoot',0);
+        $this->RegisterPropertyBoolean('MigrationAllowWritable',false);
+        $this->RegisterAttributeString('MigrationApproval','{}');
+        $this->RegisterAttributeString('MigrationJournalData','[]');
         $this->RegisterPropertyBoolean('Monitor',true);
         $this->RegisterPropertyBoolean('ConfirmP33015',false);
         $this->RegisterPropertyInteger('ReadFunction',4);
@@ -32,6 +38,8 @@ class IPSDanfossECL extends IPSModuleStrict
         $this->RegisterAttributeString('DiscoveryState','{}');
         $this->RegisterVariableString('DiscoveryProgress','Vollscan Fortschritt',[],105);
         $this->RegisterVariableString('DiscoveryReport','Vollscan Ergebnisse (JSON)',[],110);
+        $this->RegisterVariableString('MigrationPlan','Übernahmeplan (JSON)',[],120);
+        $this->RegisterVariableString('MigrationJournal','Übernahmejournal (JSON)',[],125);
         $this->RegisterTimer('DiscoveryTimer',0,'IPSECL_DiscoveryTick($_IPS["TARGET"]);');
         $this->RegisterTimer('ScanTimer',0,'IPSECL_Scan($_IPS["TARGET"]);');
     }
@@ -324,6 +332,7 @@ class IPSDanfossECL extends IPSModuleStrict
                     'ident'=>(string)(IPS_GetObject($child)['ObjectIdent']??''),'ageSeconds'=>$updated>0?max(0,time()-$updated):null,'state'=>$state,'cachedValue'=>$value];
             }
             $native[]=['instanceId'=>$id,'name'=>IPS_GetName($id),'status'=>(int)$inst['InstanceStatus'],
+                'parentId'=>(int)(IPS_GetObject($id)['ParentID']??0),
                 'pnu'=>$pnu,'temporaryProbe'=>str_starts_with((string)(IPS_GetObject($id)['ObjectIdent']??''),'ECLProbe_'),'config'=>$safe,'variables'=>$variables];
         }
         usort($native,static function($a,$b){return (($a['pnu']??PHP_INT_MAX)<=>($b['pnu']??PHP_INT_MAX))?:($a['instanceId']<=>$b['instanceId']);});

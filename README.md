@@ -1,4 +1,4 @@
-# IPSDanfossECL 0.6
+# IPSDanfossECL 0.7
 
 Eigenständiges, passives Modul für IP-Symcon >= 8.1 und Danfoss ECL Comfort 310 mit
 Applikationsschlüssel **P330.15**. Kein Wechsel der Regelstrategie, keine Modbus-
@@ -32,6 +32,34 @@ oder KNX-Schreibbefehle. Unabhängig von IPSAdaptiveHeating 0.23.
    normalisierter Wert, Qualität und Zeitstempel enthalten. Eine weitere
    Anpassung von IPSAdaptiveHeating ist **noch nicht enthalten**; die bestehende
    Version und ihre Archive bleiben unverändert.
+
+## Bestandsübernahme (0.7)
+
+Bestehende Modbus-Adressinstanzen werden bereits über das ausgewählte Gateway
+gelesen; eine zweite Instanz pro Adresse ist nicht nötig. Die Übernahme verschiebt
+die **vollständige native Adressinstanz** in die Modulinstanz, nicht ihre einzelnen
+Variablen. IDs, Kinder, archivierte Werte, Verknüpfungen und die Modbus-Konfiguration
+bleiben bestehen. Keine Modbus-Schreibbefehle, keine automatische Löschung.
+
+1. Symcon-Sicherung vor der Übernahme erstellen. Unter „Bestehende Danfoss-Instanzen
+   übernehmen“ den alten Danfoss-Ordner auswählen. Falls erforderlich die
+   Übernahme bisher schreibfähiger Instanzen ausdrücklich erlauben; dies erhält
+   ihre bisherige Schreibkonfiguration, schaltet aber nichts.
+2. Einstellungen übernehmen. „Übernahmeplan erstellen (nur prüfen)“ drücken.
+   Die JSON-Variable **Übernahmeplan (JSON)** listet konkrete Instanz- und
+   Variablen-IDs, ursprüngliche Eltern, Konflikte und Schreibfähigkeit.
+3. Den geprüften Plan innerhalb von 15 Minuten ausdrücklich ausführen.
+   Änderungen am Plan oder an der Konfiguration sperren die Ausführung.
+   Doppelte Leseadressen, kollidierende Idents, Testinstanzen und andere
+   Gateways werden nicht übernommen. S6 wird weiterhin nicht als
+   Heizungsrücklauf ausgewertet.
+4. Links, Alexa/RoomsCatalog, Skripte (besonders pfadbasierte Zugriffe),
+   Visualisierungen und Heizungsdiagnose überprüfen. Nur vorhandene
+   Modbusinstanzen werden verschoben; sonstige Objekte bleiben an ihrem Ort.
+   Eine Rücknahme ist über das Übernahmejournal möglich, solange alte Eltern
+   bestehen und die Instanzen unverändert sind. Keine Kategorien automatisch löschen.
+   Ist eine alte Kategorie nach der Prüfung wirklich leer, kann sie manuell
+   entfernt werden; damit entfällt die Rücknahme an diesen Pfad.
 
 ## Live-Datenkorrektur (0.6)
 
