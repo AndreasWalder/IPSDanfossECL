@@ -7,4 +7,5 @@ jobs:
       - uses: actions/checkout@v4
       - run: find . -name '*.php' -print0 | xargs -0 -n1 php -l
       - run: php tests/test_model.php
+      - run: php tests/test_export.php
       - run: python3 tests/validate.py

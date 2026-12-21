@@ -4,6 +4,8 @@ require_once __DIR__.'/../libs/EclModel.php';
 
 class IPSDanfossECL extends IPSModuleStrict
 {
+    private const VERSION = '0.2';
+
     public function Create(): void {
         parent::Create();
         $this->RegisterPropertyInteger('GatewayID',0);
@@ -22,6 +24,7 @@ class IPSDanfossECL extends IPSModuleStrict
         $this->RegisterVariableString('Catalog','Parameterkatalog (JSON)',[],80);
         $this->RegisterVariableString('Alarms','Alarme und Fühlerüberwachung (JSON)',[],85);
         $this->RegisterVariableString('PlantSignals','Anlagensignale für IPSAdaptiveHeating (JSON)',[],90);
+        $this->RegisterVariableString('AnalysisExport','Gesamtanalyse für ChatGPT (JSON)',[],100);
         $this->RegisterTimer('ScanTimer',0,'IPSECL_Scan($_IPS["TARGET"]);');
     }
     public function ApplyChanges(): void {
@@ -62,14 +65,16 @@ class IPSDanfossECL extends IPSModuleStrict
         if (count($rows)!==1 || count($rows[0]['variableIds'])!==1) return array_replace($row,['quality'=>'ambiguous_source']);
         $s=$rows[0];$c=$s['config'];$id=$s['variableIds'][0];
         $meta=IPS_GetVariable($id);$updated=(int)$meta['VariableUpdated'];
-        $row=array_replace($row,['instanceId'=>$s['instanceId'],'variableId'=>$id,'updated'=>$updated,'ageSeconds'=>max(0,time()-$updated),
+        $row=array_replace($row,['instanceId'=>$s['instanceId'],'variableId'=>$id,'updated'=>$updated,'ageSeconds'=>$updated>0?max(0,time()-$updated):null,
             'configuredFactor'=>$c['Factor']??null,'expectedDivisor'=>$m['divisor'],'nativeName'=>$s['name'],'nativeWriteEnabled'=>(int)($c['WriteFunctionCode']??0)!==0]);
         if ($s['status']!==102 || !($gateway['active']??false)) return array_replace($row,['quality'=>'instance_inactive']);
         if ($m['words']===2 && ($gateway['swapWords']??true)) return array_replace($row,['quality'=>'word_order_mismatch']);
         $poller=(int)($c['Poller']??0);
         // Poller 0 is manual-only; never treat cached historic values as current.
-        if ($poller<=0 || $updated<=0 || time()-$updated>max(180,(int)ceil($poller/1000)*3+30))
-            return array_replace($row,['quality'=>'stale_or_manual']);
+        if ($poller<=0 || $updated<=0 || time()-$updated>max(180,(int)ceil($poller/1000)*3+30)) {
+            $reason=$updated<=0?'never_updated':($poller<=0?'manual_or_disabled_polling':'stale');
+            return array_replace($row,['quality'=>'stale_or_manual','reason'=>$reason]);
+        }
         try {$decoded=EclModel::decode($m,GetValue($id),$c);}
         catch(Throwable $e) {return array_replace($row,['quality'=>'read_error','note'=>$e->getMessage()]);}
         return array_replace($row,$decoded);
@@ -130,36 +135,152 @@ class IPSDanfossECL extends IPSModuleStrict
     }
     public function Scan(): void {
         if (!$this->gatewayOK()) return;
+        try {$this->scanAndPublish();}
+        catch(Throwable $e) {$this->SetValue('RegisterPlan','[]');$this->SetValue('PlantSignals','{}');$this->SetValue('Status','Scan-Fehler: '.$e->getMessage());}
+    }
+    private function scanAndPublish(): array {
+        if (!$this->gatewayOK()) throw new RuntimeException('Gateway nicht ausgewählt oder ungültig');
+        $index=$this->index();$gateway=$this->gatewayInfo();$rows=[];$unmapped=[];
+        $wanted=array_unique(array_merge(array_keys($index),$this->selected(),EclModel::STARTER,[36,2099]));
+        foreach ($wanted as $pnu) {
+            $m=EclModel::lookup((int)$pnu);
+            if ($m===null) {
+                if (isset($index[$pnu])) $unmapped[$pnu]=array_map(static function($x){return ['instanceId'=>$x['instanceId'],'variableIds'=>$x['variableIds'],'name'=>$x['name']];},$index[$pnu]);
+                continue;
+            }
+            $rows[$pnu]=$this->source($index[$pnu]??[],$m,$gateway);
+        }
+        $rows=EclModel::meter($rows);ksort($rows,SORT_NUMERIC);
+        $identity=$this->identity($rows);
+        if ($identity['profileState']==='mismatch') {
+            foreach ($rows as &$row) if ($row['pnu']>3000) {$row['value']=null;$row['quality']='profile_mismatch';}unset($row);
+        }
+        $plan=$this->plan($index,$rows,$identity);
+        $counts=array_count_values(array_column($rows,'quality'));
+        $report=['version'=>self::VERSION,'timestamp'=>date(DATE_ATOM),'gateway'=>$gateway,'identity'=>$identity,'catalog'=>['groups'=>56,'entries'=>831,'uniquePNUs'=>828],'counts'=>$counts,
+            'registers'=>$rows,'unmappedExisting'=>$unmapped,'writeCommands'=>0,'note'=>'Reglerausgang ist kein Pumpenlaufnachweis. S6 wird nicht als FBH-Rücklauf verwendet.'];
+        $sections=['LiveData'=>$report,'DeviceInfo'=>$identity,'RegisterPlan'=>$plan,
+            'Schedules'=>EclModel::schedule($rows),'Limiter'=>EclModel::limiter($rows),
+            'PlantSignals'=>$this->plantSignals($rows,$identity),'Alarms'=>EclModel::alarms($rows)];
+        foreach ($sections as $ident=>$data) $this->SetValue($ident,EclModel::json($data));
+        $this->SetValue('Dashboard',$this->render($report,$plan));
+        $nativeCount=array_sum(array_map('count',$index));
+        $status=sprintf('%d Native Adressen · %d valide Messwerte · %s · nur lesend',$nativeCount,$counts['ok']??0,$identity['profileState']);
+        $this->SetValue('Status',$status);
+        return ['status'=>$status,'sections'=>$sections];
+    }
+    // Explicit, local, read-only snapshot. No Modbus request/write, object creation or archive configuration.
+    public function ExportAnalysis(): string {
+        if (!IPS_SemaphoreEnter('IPSECL_Export_'.$this->InstanceID,1000))
+            return EclModel::json(['version'=>self::VERSION,'status'=>'export_busy']);
         try {
-            $index=$this->index();$gateway=$this->gatewayInfo();$rows=[];$unmapped=[];
-            $wanted=array_unique(array_merge(array_keys($index),$this->selected(),EclModel::STARTER,[36,2099]));
-            foreach ($wanted as $pnu) {
-                $m=EclModel::lookup((int)$pnu);
-                if ($m===null) {
-                    if (isset($index[$pnu])) $unmapped[$pnu]=array_map(static function($x){return ['instanceId'=>$x['instanceId'],'variableIds'=>$x['variableIds'],'name'=>$x['name']];},$index[$pnu]);
-                    continue;
-                }
-                $rows[$pnu]=$this->source($index[$pnu]??[],$m,$gateway);
+            $generated=time();
+            $configuration=['GatewayID'=>$this->ReadPropertyInteger('GatewayID'),
+                'Monitor'=>$this->ReadPropertyBoolean('Monitor'),'Interval'=>$this->ReadPropertyInteger('Interval'),
+                'ConfirmP33015'=>$this->ReadPropertyBoolean('ConfirmP33015'),'ReadFunction'=>$this->ReadPropertyInteger('ReadFunction'),
+                'SelectedPNUs'=>$this->selected()];
+            $snapshot=['status'=>'scan_failed','sections'=>[]];
+            $issues=[];
+            try {$snapshot=$this->scanAndPublish();} catch(Throwable $e) {$issues[]='live_scan_failed';}
+            $native=[];
+            try {$native=$this->exportNative();} catch(Throwable $e) {$issues[]='native_inventory_failed';}
+            $history=[];
+            try {$history=$this->exportArchive($native,$generated);} catch(Throwable $e) {$history=['status'=>'archive_unavailable'];$issues[]='archive_export_failed';}
+            $plan=$snapshot['sections']['RegisterPlan']??[];
+            $result=['schema'=>'IPSDanfossECL.AnalysisExport','schemaVersion'=>1,'version'=>self::VERSION,
+                'generatedAt'=>date(DATE_ATOM,$generated),'instanceId'=>$this->InstanceID,
+                'status'=>$snapshot['status'],'issues'=>$issues,'configuration'=>$configuration,
+                'summary'=>['nativeInstances'=>count($native),'selectedPNUs'=>count($configuration['SelectedPNUs']),
+                    'planCounts'=>array_count_values(array_column($plan,'state')),
+                    'qualityCounts'=>$snapshot['sections']['LiveData']['counts']??[]],
+                'sections'=>$snapshot['sections'],'nativeAddresses'=>$native,'archive'=>$history,
+                'catalog'=>EclModel::catalog(),'privacy'=>['gateway_network_configuration_included'=>false,
+                    'credentials_included'=>false,'native_string_values_included'=>false],
+                'notes'=>['Modbus values are cached Symcon values, not a new polling request.',
+                    'Never-updated variables have null cachedValue; do not infer zero.',
+                    'Archive daily values are in the native variable scale and may contain historical invalid sensor values.',
+                    'No existing instance, archive, or controller setting was changed.']];
+            $json=EclModel::json($result);
+            $this->SetValue('AnalysisExport',$json);
+            return $json;
+        } finally {IPS_SemaphoreLeave('IPSECL_Export_'.$this->InstanceID);}
+    }
+    private function exportNative(): array {
+        if (!$this->gatewayOK()) return [];
+        $gateway=$this->ReadPropertyInteger('GatewayID');$native=[];
+        foreach (IPS_GetInstanceListByModuleID(EclModel::ADDRESS_MODULE) as $id) {
+            $inst=IPS_GetInstance($id);
+            if ((int)$inst['ConnectionID']!==$gateway) continue;
+            $config=json_decode(IPS_GetConfiguration($id),true);
+            // Strict allowlist: never include socket/network configuration, passwords, or arbitrary options.
+            $safe=[];
+            foreach (['ByteOrder','DataType','EmulateStatus','Factor','Length','Poller','ReadAddress','ReadFunctionCode','WriteAddress','WriteFunctionCode'] as $k) {
+                if (isset($config[$k])&&(is_numeric($config[$k])||is_bool($config[$k]))) $safe[$k]=is_bool($config[$k])?$config[$k]:$config[$k]+0;
             }
-            $rows=EclModel::meter($rows);ksort($rows,SORT_NUMERIC);
-            $identity=$this->identity($rows);
-            if ($identity['profileState']==='mismatch') {
-                foreach ($rows as &$row) if ($row['pnu']>3000) {$row['value']=null;$row['quality']='profile_mismatch';}unset($row);
+            $read=(int)($safe['ReadFunctionCode']??0);
+            $pnu=in_array($read,[3,4],true)&&isset($safe['ReadAddress'])?(int)$safe['ReadAddress']+1:null;
+            $variables=[];
+            foreach (IPS_GetChildrenIDs($id) as $child) {
+                if (!IPS_VariableExists($child)) continue;
+                $meta=IPS_GetVariable($child);$type=(int)$meta['VariableType'];
+                $updated=(int)$meta['VariableUpdated'];$changed=(int)$meta['VariableChanged'];
+                $value=null;$state=$updated<=0?'never_updated':'cached';
+                if ($updated>0&&in_array($type,[0,1,2],true)) {
+                    try {
+                        $v=GetValue($child);
+                        if (is_bool($v)||is_int($v)||(is_float($v)&&is_finite($v))) $value=$v;
+                        else $state='invalid_numeric_value';
+                    } catch(Throwable $e) {$state='read_error';}
+                } elseif (!in_array($type,[0,1,2],true)) $state='string_or_other_not_exported';
+                $variables[]=['variableId'=>$child,'type'=>$type,'updated'=>$updated,'changed'=>$changed,
+                    'ageSeconds'=>$updated>0?max(0,time()-$updated):null,'state'=>$state,'cachedValue'=>$value];
             }
-            $plan=$this->plan($index,$rows,$identity);
-            $counts=array_count_values(array_column($rows,'quality'));
-            $report=['version'=>'0.1','timestamp'=>date(DATE_ATOM),'gateway'=>$gateway,'identity'=>$identity,'catalog'=>['groups'=>56,'entries'=>831,'uniquePNUs'=>828],'counts'=>$counts,
-                'registers'=>$rows,'unmappedExisting'=>$unmapped,'writeCommands'=>0,'note'=>'Reglerausgang ist kein Pumpenlaufnachweis. S6 wird nicht als FBH-Rücklauf verwendet.'];
-            $this->SetValue('LiveData',EclModel::json($report));
-            $this->SetValue('DeviceInfo',EclModel::json($identity));
-            $this->SetValue('RegisterPlan',EclModel::json($plan));
-            $this->SetValue('Schedules',EclModel::json(EclModel::schedule($rows)));
-            $this->SetValue('Limiter',EclModel::json(EclModel::limiter($rows)));
-            $this->SetValue('PlantSignals',EclModel::json($this->plantSignals($rows,$identity)));
-            $this->SetValue('Alarms',EclModel::json(EclModel::alarms($rows)));
-            $this->SetValue('Dashboard',$this->render($report,$plan));
-            $this->SetValue('Status',sprintf('%d Native Adressen · %d valide Messwerte · %s · nur lesend',count($index),$counts['ok']??0,$identity['profileState']));
-        } catch(Throwable $e) {$this->SetValue('RegisterPlan','[]');$this->SetValue('PlantSignals','{}');$this->SetValue('Status','Scan-Fehler: '.$e->getMessage());}
+            $native[]=['instanceId'=>$id,'name'=>IPS_GetName($id),'status'=>(int)$inst['InstanceStatus'],
+                'pnu'=>$pnu,'config'=>$safe,'variables'=>$variables];
+        }
+        usort($native,static function($a,$b){return (($a['pnu']??PHP_INT_MAX)<=>($b['pnu']??PHP_INT_MAX))?:($a['instanceId']<=>$b['instanceId']);});
+        return $native;
+    }
+    private function exportArchive(array $native,int $end): array {
+        $start=$end-7*86400;
+        $result=['status'=>'ok','start'=>$start,'end'=>$end,'days'=>7,'aggregationLevel'=>1,'maxRecordsPerVariable'=>8,
+            'scope'=>'Relevant temperature, setpoint, output and meter sources; only existing logged variables.',
+            'values'=>[]];
+        $archives=IPS_GetInstanceListByModuleID('{43192F0B-135B-4CE7-A0A7-1475603F3060}');
+        if (!$archives) return array_replace($result,['status'=>'no_archive']);
+        $priority=[10201,10203,10204,10205,10206,10210,11201,11254,11256,15253,15255,12260,
+            3995,3996,4006,4007,4010,4013,4201,4202,4211,4212,6006,6007,6008,6010,6012,6014];
+        $seen=[];$queried=0;
+        foreach ($native as $entry) {
+            if (!in_array($entry['pnu'],$priority,true)) continue;
+            foreach ($entry['variables'] as $v) {
+                $id=$v['variableId'];
+                if (isset($seen[$id])||!in_array($v['type'],[0,1,2],true)) continue;
+                $seen[$id]=true;
+                $row=['pnu'=>$entry['pnu'],'variableId'=>$id,'nativeConfig'=>$entry['config'],'status'=>'not_logged','archiveId'=>null,'daily'=>[]];
+                if ($queried>=48) {$row['status']='export_limit';$result['values'][]=$row;continue;}
+                $queried++;
+                try {
+                    foreach ($archives as $archive) {
+                        if (!AC_GetLoggingStatus($archive,$id)) continue;
+                        $row['archiveId']=$archive;$row['aggregationType']=AC_GetAggregationType($archive,$id);
+                        $records=AC_GetAggregatedValues($archive,$id,1,$start,$end,8);
+                        if (!is_array($records)) {$row['status']='read_error';break;}
+                        foreach ($records as $record) {
+                            $clean=[];
+                            foreach (['TimeStamp','Avg','Min','Max','MinTime','MaxTime','Duration','Count'] as $key) {
+                                if (isset($record[$key])&&is_numeric($record[$key])&&is_finite((float)$record[$key])) $clean[$key]=$record[$key]+0;
+                            }
+                            if ($clean) $row['daily'][]=$clean;
+                        }
+                        $row['status']=$row['daily']?'ok':'logged_no_data';
+                        break;
+                    }
+                } catch(Throwable $e) {$row['status']='read_error';}
+                $result['values'][]=$row;
+            }
+        }
+        return $result;
     }
     public function Preview(): string {
         $this->Scan();return GetValue($this->GetIDForIdent('RegisterPlan'));

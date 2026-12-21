@@ -1,19 +1,89 @@
 {
   "elements": [
-    {"type":"Label","caption":"v0.1 · ECL Comfort 310 / P330.15 · Analyse, keine Steuerbefehle"},
-    {"type":"SelectObject","name":"GatewayID","caption":"Vorhandenes ModBus Gateway Danfoss auswählen"},
-    {"type":"CheckBox","name":"Monitor","caption":"Vorhandene Lesevariablen automatisch auswerten"},
-    {"type":"NumberSpinner","name":"Interval","caption":"Auswertung alle Sekunden","minimum":30,"maximum":3600,"digits":0},
-    {"type":"ExpansionPanel","caption":"Zusätzliche Register (nur auf ausdrücklichen Aufruf)","items":[
-      {"type":"CheckBox","name":"ConfirmP33015","caption":"Installierte Applikation P330.15 und ausgewähltes Gateway geprüft"},
-      {"type":"Select","name":"ReadFunction","caption":"Lesefunktion neuer Instanzen","options":[{"caption":"04 Input Registers (wie Bestand)","value":4},{"caption":"03 Holding Registers","value":3}]},
-      {"type":"ValidationTextBox","name":"SelectedPNUs","multiline":true,"width":"100%","caption":"Parameternummern (PNU, Komma getrennt; keine Modbus-Adressen)"},
-      {"type":"Label","caption":"Einstellungen zuerst übernehmen. Die Anlage erzeugt bis zu 12 neue Instanzen je Klick und verändert keine vorhandenen. PNU = Modbus-Adresse + 1. 831 Definitionen im Katalog; nicht alle sind live verfügbar."}
-    ]}
+    {
+      "type": "Label",
+      "caption": "v0.2 · ECL Comfort 310 / P330.15 · Analyse, keine Steuerbefehle"
+    },
+    {
+      "type": "SelectObject",
+      "name": "GatewayID",
+      "caption": "Vorhandenes ModBus Gateway Danfoss auswählen"
+    },
+    {
+      "type": "CheckBox",
+      "name": "Monitor",
+      "caption": "Vorhandene Lesevariablen automatisch auswerten"
+    },
+    {
+      "type": "NumberSpinner",
+      "name": "Interval",
+      "caption": "Auswertung alle Sekunden",
+      "minimum": 30,
+      "maximum": 3600,
+      "digits": 0
+    },
+    {
+      "type": "ExpansionPanel",
+      "caption": "Zusätzliche Register (nur auf ausdrücklichen Aufruf)",
+      "items": [
+        {
+          "type": "CheckBox",
+          "name": "ConfirmP33015",
+          "caption": "Installierte Applikation P330.15 und ausgewähltes Gateway geprüft"
+        },
+        {
+          "type": "Select",
+          "name": "ReadFunction",
+          "caption": "Lesefunktion neuer Instanzen",
+          "options": [
+            {
+              "caption": "04 Input Registers (wie Bestand)",
+              "value": 4
+            },
+            {
+              "caption": "03 Holding Registers",
+              "value": 3
+            }
+          ]
+        },
+        {
+          "type": "ValidationTextBox",
+          "name": "SelectedPNUs",
+          "multiline": true,
+          "width": "100%",
+          "caption": "Parameternummern (PNU, Komma getrennt; keine Modbus-Adressen)"
+        },
+        {
+          "type": "Label",
+          "caption": "Einstellungen zuerst übernehmen. Die Anlage erzeugt bis zu 12 neue Instanzen je Klick und verändert keine vorhandenen. PNU = Modbus-Adresse + 1. 831 Definitionen im Katalog; nicht alle sind live verfügbar."
+        }
+      ]
+    }
   ],
-  "actions":[
-    {"type":"Button","caption":"Live-Daten auswerten / Registerplan aktualisieren","onClick":"IPSECL_Scan($id);"},
-    {"type":"Button","caption":"Registerplan anzeigen","onClick":"echo IPSECL_Preview($id);"},
-    {"type":"Button","caption":"Bis zu 12 ausgewählte fehlende Leseinstanzen anlegen","onClick":"echo IPSECL_CreateSelected($id);"}
+  "actions": [
+    {
+      "type": "Button",
+      "caption": "Live-Daten auswerten / Registerplan aktualisieren",
+      "onClick": "IPSECL_Scan($id);"
+    },
+    {
+      "type": "Button",
+      "caption": "Gesamtanalyse für ChatGPT (JSON) erstellen und anzeigen",
+      "onClick": "echo IPSECL_ExportAnalysis($id);"
+    },
+    {
+      "type": "Label",
+      "caption": "Der Gesamtexport wird frisch aus den vorhandenen Werten erzeugt und zusätzlich in der String-Variable „Gesamtanalyse für ChatGPT (JSON)“ gespeichert. Keine Steuerbefehle."
+    },
+    {
+      "type": "Button",
+      "caption": "Registerplan anzeigen",
+      "onClick": "echo IPSECL_Preview($id);"
+    },
+    {
+      "type": "Button",
+      "caption": "Bis zu 12 ausgewählte fehlende Leseinstanzen anlegen",
+      "onClick": "echo IPSECL_CreateSelected($id);"
+    }
   ]
 }

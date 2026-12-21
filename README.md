@@ -1,4 +1,4 @@
-# IPSDanfossECL 0.1
+# IPSDanfossECL 0.2
 
 Eigenständiges, passives Modul für IP-Symcon >= 8.1 und Danfoss ECL Comfort 310 mit
 Applikationsschlüssel **P330.15**. Kein Wechsel der Regelstrategie, keine Modbus-
@@ -45,6 +45,26 @@ Die folgenden IDs dienen nur als Orientierung und werden nicht fest im Modul hin
 
 Modbus-Geräteadresse im bestehenden Gateway: 15. Die Verbindungseinstellungen,
 IP-Adressen, Zugangsdaten und Messwerte werden nicht eingecheckt.
+
+## Gesamtanalyse als ein JSON (ab 0.2)
+
+Im Konfigurationsformular auf **Gesamtanalyse für ChatGPT (JSON) erstellen und anzeigen**
+klicken. Der identische JSON-Text wird in der String-Variable **Gesamtanalyse für
+ChatGPT (JSON)** gespeichert; bei großen Ausgaben den Wert dieser Variablen kopieren
+oder `echo IPSECL_ExportAnalysis($InstanzID);` in einem lokalen Skript ausführen.
+
+Der Export enthält Modulkonfiguration, aktuelle Auswertung, vollständigen Registerplan,
+Identität, Zeitprogramme, Begrenzer, Alarme, Anlagensignale, sämtliche nativen
+Adressinstanzen am ausgewählten Gateway einschließlich ihrer Lese-/Schreibdefinitionen,
+Instanzstatus, Werte und Aktualisierungszeitpunkte sowie den kompletten Katalog.
+Nicht erstmals aktualisierte Variablen liefern keinen fälschlichen Nullwert.
+Für ausgewählte relevante Temperatur-, Sollwert-, Pumpen- und Zählerquellen enthält
+der Export zusätzlich bis zu sieben Tage Tagesarchive (max. acht Tagesdatensätze
+pro Quelle, max. 48 Quellen), sofern bereits ein Archivlogging existiert.
+Archivwerte bleiben in der nativen Variablenskalierung und können historische
+Fehlerwerte enthalten. Der Export legt nichts an und löst keine Modbus-Abfrage aus.
+Er enthält keine Socket-/Netzwerkkonfiguration, Zugangsdaten oder nativen Stringwerte.
+Exportierte Live-Messdaten sind zur persönlichen Analyse bestimmt, nicht zur Veröffentlichung.
 
 ## Was integriert ist
 
