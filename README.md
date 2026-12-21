@@ -1,4 +1,4 @@
-# IPSDanfossECL 0.3
+# IPSDanfossECL 0.4
 
 Eigenständiges, passives Modul für IP-Symcon >= 8.1 und Danfoss ECL Comfort 310 mit
 Applikationsschlüssel **P330.15**. Kein Wechsel der Regelstrategie, keine Modbus-
@@ -33,6 +33,30 @@ oder KNX-Schreibbefehle. Unabhängig von IPSAdaptiveHeating 0.23.
    Anpassung von IPSAdaptiveHeating ist **noch nicht enthalten**; die bestehende
    Version und ihre Archive bleiben unverändert.
 
+## Korrektur des Vollscans (0.4)
+
+Ein auf echter Hardware beobachtetes Verhalten der nativen Modbus-Adressinstanz
+ist, dass `VariableUpdated` nach einer erneuten Abfrage mit unverändertem Wert
+nicht zwingend steigt. Version 0.3 konnte dadurch gültige, konstante Werte
+fälschlich verwerfen. Ein erfolgreicher Funktionsrückgabewert allein genügt
+nicht als Nachweis eines frischen Messwerts.
+
+Version 0.4 erzeugt **für jeden Bestätigungsversuch eine eigenständige,
+zunächst leere Testinstanz**. Die beiden erwarteten gültigen Antworten pro
+Funktionscode müssen beide über eine neu aktualisierte native Wertvariable
+nachgewiesen werden; ein identischer Messwert ist zulässig. Beim Wechsel der
+Lesefunktion wird ebenfalls eine neue Testinstanz verwendet. Der Prüfverlauf
+enthält Versuch und temporäre ID. Alle Testobjekte außer dem bestätigten, der
+übernommen wird, werden wie zuvor geschützt bereinigt. Eine nicht sicher
+löschbare Instanz bleibt unter Schutz erhalten.
+
+Nach dem Update von 0.3 **Vollscan starten / fortsetzen** erneut drücken. Ein
+abgeschlossener alter Scan startet neu; ein pausierter älterer Scan mit
+temporärem Objekt muss zunächst zurückgesetzt werden. Die veralteten
+Ablehnungen sperren die manuelle Registeranlage nicht mehr. Nach dem Abschluss
+wird zusätzlich der vollständige Analyseexport automatisch frisch erzeugt,
+damit der zuvor gespeicherte JSON-Text nicht mit dem neuen Scan verwechselt wird.
+
 ## Automatischer Vollscan (ab 0.3)
 
 Nach dem Modulupdate Gateway und P330.15-Bestätigung kontrollieren, Änderungen
@@ -50,7 +74,7 @@ Die bestehende PNU-Auswahlliste muss nicht geändert werden.
   sind, bleibt die Zuordnung mehrdeutig.
 - Pro Test ein neues, zunächst verstecktes natives Leseobjekt mit Poller 0;
   höchstens eine aktive Prüfung und ein expliziter Lesevorgang pro Timer-Tick
-  (3 Sekunden). Zwei frische, dekodierbare Werte pro Lesefunktion sind nötig,
+  (3 Sekunden). Zwei unabhängig erzeugte, frische, dekodierbare Werte pro Lesefunktion sind nötig,
   auch bei einem echten Nullwert. Bei Bedarf wird FC03 statt FC04 (bzw.
   umgekehrt) getestet. Fehlende Antwort ist nicht gleichbedeutend mit
   einem defekten oder nicht eingebauten Bauteil.
@@ -178,7 +202,7 @@ Exportierte Live-Messdaten sind zur persönlichen Analyse bestimmt, nicht zur Ve
 `python3 tests/validate.py`: Katalog, Struktur, Einheiten, Offset,
 Wochentagsbereiche, JSON-Dateien sowie statische Lese-Sicherheitsprüfung.
 PHP 8.4: Lint, Modelltests, Exporttests und simulierte Discovery-Tests.
-Die Tests prüfen auch FC04/FC03-Fallback, echte Nullwerte, Quellenauswahl,
+Die Tests prüfen auch FC04/FC03-Fallback, echte Nullwerte, unveränderte Werte ohne erneuten Variablen-Zeitstempel, Quellenauswahl,
 Pausierung bei Verbindungsverlust sowie Schutz bestehender/referenzierter
 Objekte. Keine Installation oder Live-Abfrage am tatsächlichen Symcon-Regler
 erfolgt. Vor der ersten Vollprüfung bestehende Live-Werte kontrollieren.

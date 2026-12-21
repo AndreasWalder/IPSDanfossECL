@@ -50,7 +50,7 @@ function AC_GetAggregatedValues(int $archive,int $id,int $level,int $start,int $
 $m=new IPSDanfossECL();
 $json=$m->ExportAnalysis();$out=json_decode($json,true,512,JSON_THROW_ON_ERROR);
 ensure($m->values['AnalysisExport']===$json,'stored output matches return');
-ensure($out['version']==='0.3'&&$out['schemaVersion']===2,'export schema');
+ensure($out['version']==='0.4'&&$out['schemaVersion']===2,'export schema');
 ensure(count($out['nativeAddresses'])===4,'all native sources included');
 ensure($out['sections']['LiveData']['registers'][10204]['value']===41.6,'fresh source');
 ensure($out['sections']['LiveData']['registers'][10206]['reason']==='never_updated','never read sensor flag');

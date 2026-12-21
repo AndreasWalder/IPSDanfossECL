@@ -7,6 +7,7 @@ declare(strict_types=1);
  */
 trait EclDiscovery
 {
+    private const DISCOVERY_STRATEGY = 'independent_fresh_probes_v2';
     private function discoveryState(): array {
         $state=json_decode($this->ReadAttributeString('DiscoveryState'),true);
         return is_array($state)?$state:[];
@@ -55,13 +56,19 @@ trait EclDiscovery
             $s=$this->discoveryState();
             if (($s['status']??'')==='running') return 'Vollscan läuft bereits.';
             if (($s['status']??'')==='paused') {
+                if (($s['strategy']??'')!==self::DISCOVERY_STRATEGY) {
+                    if (!empty($s['probe'])) return 'Alte Prüfung zuerst zurücksetzen, dann den korrigierten Vollscan starten.';
+                    $s['status']='reset';
+                }
+            }
+            if (($s['status']??'')==='paused') {
                 if (($s['gatewayId']??0)!==$g['instanceId']||($s['deviceId']??null)!==$g['deviceID'])
                     return 'Gateway/Geräteadresse geändert: alte Prüfung nicht automatisch fortsetzbar.';
                 unset($s['reason']);
             } else {
                 $s=['status'=>'running','startedAt'=>date(DATE_ATOM),'gatewayId'=>$g['instanceId'],'deviceId'=>$g['deviceID'],
                     'queue'=>EclModel::discoveryOrder(),'cursor'=>0,'results'=>[],'preferredFC'=>$this->ReadPropertyInteger('ReadFunction')===3?3:4,
-                    'writeCommands'=>0,'strategy'=>'one_probe_two_reads_per_function','probe'=>null];
+                    'writeCommands'=>0,'strategy'=>self::DISCOVERY_STRATEGY,'probe'=>null];
             }
             $s['status']='running';$this->saveDiscovery($s);$this->SetTimerInterval('DiscoveryTimer',3000);
             return 'Vollscan gestartet/fortgesetzt. Fortschritt und Ergebnisse stehen unter der Instanz. Keine Regler-Schreibbefehle.';
@@ -123,15 +130,18 @@ trait EclDiscovery
         if (!IPS_SetConfiguration($id,EclModel::json(array_replace($cfg,$config)))||!IPS_ApplyChanges($id))
             throw new RuntimeException('probe_apply_failed');
     }
-    private function prepareProbe(array &$s,array $m,array $g,array $existing): void {
+    private function prepareProbe(array &$s,array $m,array $g,array $existing,?array $previous=null): void {
         $other=$s['preferredFC']===4?3:4;
         // For a non-responsive existing source, try the other FC first.
         if (count($existing)===1 && (int)($existing[0]['config']['ReadFunctionCode']??0)===$s['preferredFC']) $fc=$other;
         else $fc=$s['preferredFC'];
+        if ($previous!==null) $fc=$previous['fc'];
         $id=IPS_CreateInstance(EclModel::ADDRESS_MODULE);
         if ($id<=0) throw new RuntimeException('probe_create_failed');
-        $p=['id'=>$id,'pnu'=>$m['pnu'],'ident'=>'ECLProbe_'.$m['pnu'].'_'.$id,'fc'=>$fc,
-            'functionIndex'=>0,'reads'=>0,'validReads'=>0,'history'=>[],'config'=>$this->probeConfig($m,$fc)];
+        $p=array_replace($previous??['functionIndex'=>0,'reads'=>0,'validReads'=>0,'history'=>[]],
+            ['id'=>$id,'pnu'=>$m['pnu'],'ident'=>'ECLProbe_'.$m['pnu'].'_'.$id,'fc'=>$fc,
+                'config'=>$this->probeConfig($m,$fc),'attempt'=>count($previous['history']??[])+1]);
+        unset($p['replacePending']);
         $s['probe']=$p;
         // Journal immediately so any interruption leaves a visible record of the temporary ID.
         $this->saveDiscovery($s);
@@ -156,7 +166,7 @@ trait EclDiscovery
         try {$success=@ModBus_RequestRead($id)===true;} catch(Throwable $ignored) {}
         $vid=$this->nativeValue($id);
         $after=$vid?(int)IPS_GetVariable($vid)['VariableUpdated']:0;
-        $sample=['fc'=>$p['fc'],'requestOK'=>$success,'before'=>$before,'after'=>$after,
+        $sample=['fc'=>$p['fc'],'probeId'=>$id,'attempt'=>$p['attempt']??1,'requestOK'=>$success,'before'=>$before,'after'=>$after,
             'quality'=>'no_fresh_response','raw'=>null,'value'=>null];
         if ($success&&$vid&&$after>$before&&$after>=$started&&(int)IPS_GetInstance($id)['InstanceStatus']===102) {
             $sample=array_replace($sample,EclModel::decode($m,GetValue($vid),$p['config']));
@@ -187,6 +197,16 @@ trait EclDiscovery
         foreach ($children as $child) if (!IPS_DeleteVariable($child)) return false;
         return IPS_DeleteInstance($id)&&!IPS_InstanceExists($id);
     }
+    // ModBus_Address may suppress VariableUpdated when the returned value stays unchanged.
+    // Each validation attempt uses an independent newly created instance/Value variable.
+    // Reusing an old Value (including after a change of FC) cannot prove a second response.
+    private function replaceProbe(array &$s,array $p,array $next,array $m): void {
+        // Persist the replacement intent BEFORE deleting the current temporary probe.
+        // On interruption the next tick can safely continue after a confirmed missing ID.
+        $p['replacePending']=$next;
+        $s['probe']=$p;
+        $this->saveDiscovery($s);
+    }
     private function retainProbe(array $p,array $s,array $m): void {
         if (!$this->sameProbe($p,$s)) throw new RuntimeException('probe_modified_before_acceptance');
         // Slow parameter/schedule polling, fast only for relevant process signals.
@@ -211,7 +231,7 @@ trait EclDiscovery
             for ($skipped=0;$skipped<25;$skipped++) {
                 if ($s['cursor']>=count($s['queue'])) {
                     $s['status']='complete';$s['finishedAt']=date(DATE_ATOM);$this->SetTimerInterval('DiscoveryTimer',0);
-                    $this->saveDiscovery($s);$this->Scan();return;
+                    $this->saveDiscovery($s);$this->ExportAnalysis();return;
                 }
                 $pnu=$s['queue'][$s['cursor']];$m=EclModel::lookup($pnu);$existing=$index[$pnu]??[];
                 if (!$m||!EclModel::eligible($m)) {
@@ -232,7 +252,18 @@ trait EclDiscovery
                     $this->prepareProbe($s,$m,$g,$existing);break;
                 }
                 $p=$s['probe'];
-                if ($p['pnu']!==$pnu||!$this->sameProbe($p,$s)) throw new RuntimeException('probe_modified_or_missing');
+                if ($p['pnu']!==$pnu) throw new RuntimeException('probe_modified_or_missing');
+                if (isset($p['replacePending'])) {
+                    // A previous attempt is never reused. If it is protected, do not delete
+                    // or create another poller; report it and keep the original object.
+                    if (IPS_InstanceExists($p['id'])&&!$this->discardProbe($p,$s)) {
+                        $this->completeDiscoveryItem($s,$pnu,'protected_probe',['probeId'=>$p['id'],'history'=>$p['history'],'reason'=>'replacement_not_safe']);break;
+                    }
+                    $next=$p['replacePending'];
+                    $this->prepareProbe($s,$m,$g,$existing,$next);
+                    break;
+                }
+                if (!$this->sameProbe($p,$s)) throw new RuntimeException('probe_modified_or_missing');
                 if (!empty($p['awaitHeartbeat'])) {
                     // A fresh independently polled sensor after the attempted reads distinguishes
                     // unsupported registers from a disconnected controller. No extra bus traffic.
@@ -255,10 +286,10 @@ trait EclDiscovery
                     }
                 } elseif ($p['reads']>=2) {
                     if ($p['functionIndex']===0) {
-                        $p['fc']=$p['fc']===3?4:3;$p['functionIndex']=1;$p['reads']=0;$p['validReads']=0;
-                        $p['config']=$this->probeConfig($m,$p['fc']);
-                        $this->writeProbeConfig($p['id'],$p['config']);$s['probe']=$p;
-                        if (!$this->sameProbe($p,$s)) throw new RuntimeException('fallback_config_not_confirmed');
+                        // Fallback also starts with a new native variable; an FC03 request
+                        // must not be validated on an old FC04 cached value.
+                        $next=$p;$next['fc']=$p['fc']===3?4:3;$next['functionIndex']=1;$next['reads']=0;$next['validReads']=0;
+                        $this->replaceProbe($s,$p,$next,$m);
                     } else {
                         // If there was no actual fresh reply, wait for an independent fresh sensor
                         // before discarding. Otherwise the controller did respond, but not validly.
@@ -269,6 +300,10 @@ trait EclDiscovery
                             $this->completeDiscoveryItem($s,$pnu,$deleted?'discarded':'protected_probe',['probeId'=>$p['id'],'history'=>$p['history'],'reason'=>'not_validated_two_fresh_reads']);
                         }
                     }
+                } else {
+                    // First attempt on this function: replace with independent empty Value
+                    // even when the first reply was valid (zero and constants included).
+                    $this->replaceProbe($s,$p,$p,$m);
                 }
                 break;
             }

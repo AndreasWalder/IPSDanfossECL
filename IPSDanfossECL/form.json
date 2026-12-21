@@ -2,7 +2,7 @@
   "elements": [
     {
       "type": "Label",
-      "caption": "v0.3 · ECL Comfort 310 / P330.15 · Nur lesend, automatischer Vollscan"
+      "caption": "v0.4 · ECL Comfort 310 / P330.15 · Nur lesend, automatischer Vollscan"
     },
     {
       "type": "SelectObject",
@@ -78,7 +78,7 @@
     },
     {
       "type": "Label",
-      "caption": "Der Vollscan prüft nacheinander alle sicher lesbaren Definitionen, FC04/FC03, je zwei frische gültige Antworten. Ungültige neue Testobjekte werden verworfen. Bestehende Instanzen bleiben erhalten. Fortschritt und Ergebnisse stehen im Objektbaum. Bei Verbindungsfehlern pausiert der Scan; Fortsetzen über denselben Start-Button."
+      "caption": "Vollscan: zwei unabhängige frische Testinstanzen je Lesefunktion, damit unveränderte Werte und echte Nullwerte erkannt werden. Bestehende Instanzen bleiben erhalten. Am Ende wird das Gesamt-JSON automatisch aktualisiert. Nach Update von Version 0.3 einen neuen Vollscan starten."
     },
     {
       "type": "Button",

@@ -22,7 +22,7 @@ $objects=[
     4000=>['parent'=>3000,'ident'=>'Value','value'=>37.2,'updated'=>time()-1,'type'=>2],
     4001=>['parent'=>3000,'ident'=>'Derived','value'=>999.0,'updated'=>time()-1,'type'=>2],
 ];
-$nextId=5000;$reads=[];$deleted=[];$blocked=[];$gatewayActive=true;
+$nextId=5000;$reads=[];$deleted=[];$blocked=[];$gatewayActive=true;$readPerInstance=[];
 function IPS_InstanceExists(int $id): bool {global $objects;return isset($objects[$id]['module']);}
 function IPS_GetInstance(int $id): array {global $objects,$gatewayActive;$o=$objects[$id];return ['ModuleInfo'=>['ModuleID'=>$o['module']],'ConnectionID'=>$o['connection'],'InstanceStatus'=>$id===2000&&!$gatewayActive?104:$o['status']];}
 function IPS_GetObject(int $id): array {global $objects;$o=$objects[$id];return ['ObjectIdent'=>$o['ident'],'ParentID'=>$o['parent']];}
@@ -49,11 +49,17 @@ function IPS_ApplyChanges(int $id): bool {
     return true;
 }
 function ModBus_RequestRead(int $id): bool {
-    global $objects,$reads;
+    global $objects,$reads,$readPerInstance;
     $c=$objects[$id]['config'];ensure($c['Poller']===0&&$c['WriteFunctionCode']===0,'probe manual read only');
-    $pnu=$c['ReadAddress']+1;$fc=$c['ReadFunctionCode'];$reads[]=[$pnu,$fc];
-    if ($pnu!==4007||$fc!==3) return false;
-    $vid=IPS_GetChildrenIDs($id)[0];$objects[$vid]['value']=0;$objects[$vid]['updated']=time();return true;
+    $pnu=$c['ReadAddress']+1;$fc=$c['ReadFunctionCode'];$reads[]=[$pnu,$fc,$id];
+    $readPerInstance[$id]=($readPerInstance[$id]??0)+1;
+    // Real-world regression: every request returns true, but the native module
+    // only updates the Value timestamp on the first newly created probe.
+    if (!(($pnu===4007&&$fc===3)||($pnu===4006&&$fc===4))) return true;
+    if ($readPerInstance[$id]===1) {
+        $vid=IPS_GetChildrenIDs($id)[0];$objects[$vid]['value']=$pnu===4006?1:0;$objects[$vid]['updated']=time();
+    }
+    return true;
 }
 function IPS_DeleteVariable(int $id): bool {global $objects,$deleted;ensure($id>=5000,'never delete existing variables');$deleted[]=$id;unset($objects[$id]);return true;}
 function IPS_DeleteInstance(int $id): bool {global $objects,$deleted;ensure($id>=5000&&!IPS_GetChildrenIDs($id),'only new empty instance deleted');$deleted[]=$id;unset($objects[$id]);return true;}
@@ -66,22 +72,33 @@ $m=new IPSDanfossECL();
 ensure(str_contains($m->StartDiscovery(),'gestartet'),'start');
 $s=json_decode($m->attributes['DiscoveryState'],true);
 ensure(count($s['queue'])===828,'every catalog PNU scheduled');
-$s['queue']=[10204,4007,4008,4009,10206];$m->attributes['DiscoveryState']=json_encode($s);
+$s['queue']=[10204,4006,4007,4008,4009,10206];$m->attributes['DiscoveryState']=json_encode($s);
 function state(): array {global $m;return json_decode($m->attributes['DiscoveryState'],true);}
 function step(): void {global $m;$m->DiscoveryTick();}
+function until(callable $condition,int $limit=30): void {
+    for ($i=0;$i<$limit&&!$condition();$i++) step();
+    ensure($condition(),'timed out waiting for expected discovery state');
+}
 step();ensure(state()['results'][10204]['state']==='existing_valid'&&state()['results'][10204]['variableId']===4000,'native Value chosen despite derived variable');
-ensure(state()['probe']['pnu']===4007,'first probe');
-step();step();ensure(state()['probe']['fc']===3,'fallback FC03');
-step();sleep(1);step();
-ensure(state()['results'][4007]['state']==='accepted'&&state()['results'][4007]['fc']===3,'fresh zero accepted after two FC03 reads');
-$accepted=state()['results'][4007]['instanceId'];ensure(IPS_InstanceExists($accepted)&&$objects[$accepted]['config']['Poller']>=60000,'accepted source polls');
-step();$failed=state()['probe']['id'];step();step();step();step();
-ensure(state()['probe']['awaitHeartbeat']===true&&IPS_InstanceExists($failed),'no deletion prior to independent fresh reference');
+ensure(state()['probe']['pnu']===4006,'first probe');
+until(fn()=>isset(state()['results'][4006]));
+$a=state()['results'][4006];
+ensure($a['state']==='accepted'&&$a['fc']===4&&count($a['history'])===2,'unchanged nonzero confirmed');
+ensure($a['history'][0]['probeId']!==$a['history'][1]['probeId']&&$a['history'][0]['raw']===$a['history'][1]['raw'],'two independent fresh objects, identical values');
+until(fn()=>isset(state()['results'][4007]));
+$a=state()['results'][4007];
+ensure($a['state']==='accepted'&&$a['fc']===3&&count($a['history'])===4,'FC fallback and stable zero confirmed');
+ensure($a['history'][2]['probeId']!==$a['history'][3]['probeId']&&$a['history'][2]['raw']===0&&$a['history'][3]['raw']===0,'true zero fresh twice');
+$accepted=$a['instanceId'];ensure(IPS_InstanceExists($accepted)&&$objects[$accepted]['config']['Poller']>=60000,'accepted source polls');
+until(fn()=>!empty(state()['probe']['awaitHeartbeat']));
+$failed=state()['probe']['id'];ensure(IPS_InstanceExists($failed),'no deletion prior to independent fresh reference');
 $gatewayActive=false;step();ensure(state()['status']==='paused'&&IPS_InstanceExists($failed),'gateway outage pauses without deletion');
 $gatewayActive=true;ensure(str_contains($m->StartDiscovery(),'fortgesetzt'),'resume');
 $objects[4000]['updated']=time()+1;step();ensure(!IPS_InstanceExists($failed)&&state()['results'][4008]['state']==='discarded','unconfirmed temporary probe discarded');
-step();$protected=state()['probe']['id'];$blocked=[IPS_GetChildrenIDs($protected)[0]];step();step();step();step();$objects[4000]['updated']=time()+1;step();
+step();$protected=state()['probe']['id'];$blocked=[IPS_GetChildrenIDs($protected)[0]];until(fn()=>isset(state()['results'][4009]));
 ensure(IPS_InstanceExists($protected)&&state()['results'][4009]['state']==='protected_probe','referenced probe preserved');
 step();ensure(state()['results'][10206]['state']==='existing_or_sensor_protected'&&state()['status']==='complete','S6 excluded and scan complete');
 ensure(IPS_InstanceExists(3000)&&$objects[4000]['value']===37.2&&$objects[4001]['value']===999.0,'old objects untouched');
+ensure(max($readPerInstance)===1,'no instance reused for confirmation');
+ensure(json_decode($m->values['AnalysisExport'],true)['version']==='0.4','complete scan auto refreshes entire analysis JSON');
 echo "Discovery checks OK\n";

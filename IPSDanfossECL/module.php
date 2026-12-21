@@ -5,7 +5,7 @@ require_once __DIR__.'/../libs/EclDiscovery.php';
 
 class IPSDanfossECL extends IPSModuleStrict
 {
-    private const VERSION = '0.3';
+    private const VERSION = '0.4';
     use EclDiscovery;
 
     public function Create(): void {
@@ -128,14 +128,14 @@ class IPSDanfossECL extends IPSModuleStrict
         return ($addr['quality']??'')==='ok'&&($typ['quality']??'')==='ok'&&$addr['value']<255&&in_array((int)$typ['value'],[0,1,2,3],true);
     }
     private function plan(array $index,array $rows,array $identity): array {
-        $result=[];$discoveryResults=$this->discoveryState()['results']??[];
+        $result=[];$discoveryState=$this->discoveryState();$discoveryResults=$discoveryState['results']??[];
         foreach ($this->plannedPNUs() as $pnu) {
             $m=EclModel::lookup($pnu);
             if ($m===null) {$result[]=['pnu'=>$pnu,'state'=>'unknown_or_ambiguous_metadata'];continue;}
             $state='ready';
             if (!EclModel::eligible($m)) $state='metadata_only';
             elseif (isset($index[$pnu])) $state=count($index[$pnu])===1?'existing':'duplicate_existing';
-            elseif (isset($discoveryResults[$pnu]) && $discoveryResults[$pnu]['state']==='discarded') $state='discarded_by_discovery';
+            elseif (($discoveryState['strategy']??'')===self::DISCOVERY_STRATEGY && isset($discoveryResults[$pnu]) && $discoveryResults[$pnu]['state']==='discarded') $state='discarded_by_discovery';
             elseif ($identity['profileState']==='mismatch') $state='profile_mismatch';
             // Existing observation works even if profile is not live verified; creating needs a human confirmation.
             elseif (!$this->ReadPropertyBoolean('ConfirmP33015')) $state='confirm_profile_first';
