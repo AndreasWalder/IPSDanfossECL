@@ -9,7 +9,8 @@ class IPSModuleStrict {
     public function ReadPropertyInteger(string $key): int {return $this->properties[$key];}
     public function ReadPropertyBoolean(string $key): bool {return $this->properties[$key];}
     public function ReadPropertyString(string $key): string {return $this->properties[$key];}
-    public function SetValue(string $key,$value): void {$this->values[$key]=$value;}
+    public function SetValue(string $key,$value): void {if (is_string($value)&&strlen($value)>=1048576) throw new RuntimeException('fixture string limit');$this->values[$key]=$value;}
+    public function GetValue(string $key) {return $this->values[$key]??null;}
 }
 require __DIR__.'/../IPSDanfossECL/module.php';
 function ensure($value,string $message): void {if (!$value) throw new RuntimeException($message);}
@@ -50,14 +51,14 @@ function AC_GetAggregatedValues(int $archive,int $id,int $level,int $start,int $
 $m=new IPSDanfossECL();
 $json=$m->ExportAnalysis();$out=json_decode($json,true,512,JSON_THROW_ON_ERROR);
 ensure($m->values['AnalysisExport']===$json,'stored output matches return');
-ensure($out['version']==='0.4'&&$out['schemaVersion']===2,'export schema');
+ensure($out['version']==='0.5'&&$out['schemaVersion']===3,'export schema');
 ensure(count($out['nativeAddresses'])===4,'all native sources included');
 ensure($out['sections']['LiveData']['registers'][10204]['value']===41.6,'fresh source');
 ensure($out['sections']['LiveData']['registers'][10206]['reason']==='never_updated','never read sensor flag');
 ensure($out['sections']['LiveData']['registers'][10206]['value']===null,'unread value not zero');
 ensure($out['nativeAddresses'][2]['variables'][0]['cachedValue']===null,'unread native value not zero');
 ensure(isset($out['sections']['LiveData']['unmappedExisting'][19999]),'unmapped register retained');
-ensure(count($out['catalog']['registers'])===828,'complete catalog');
+ensure($out['catalog']['uniquePNUs']===828&&!isset($out['catalog']['registers']),'catalog reference, no duplicate full catalog');
 ensure($out['summary']['nativeInstances']===4&&$out['summary']['selectedPNUs']===3,'summary counts');
 ensure(!str_contains($json,'secret-fixture-not-exportable')&&!str_contains($json,'fixture-host.invalid'),'no credentials, socket IP or string values');
 ensure($out['archive']['values'][0]['status']==='ok'&&$out['archive']['values'][0]['daily'][0]['Avg']===41.6,'daily archive from existing log');
@@ -68,4 +69,9 @@ $m->properties['GatewayID']=0;
 $bad=json_decode($m->ExportAnalysis(),true,512,JSON_THROW_ON_ERROR);
 ensure(in_array('live_scan_failed',$bad['issues'],true)&&$bad['sections']===[],'invalid gateway never returns previous scan');
 ensure($bad['nativeAddresses']===[],'invalid gateway no previous sources');
+$m->properties['GatewayID']=2000;
+$notice=$m->ExportAnalysisToVariable();
+ensure(strlen($notice)<250&&str_contains($notice,'gespeichert'),'form returns short status, not JSON');
+ensure(json_decode($m->values['AnalysisExport'],true)['version']==='0.5','fresh JSON stored');
+ensure(str_contains($m->values['AnalysisExportStatus'],'Erfolgreich'),'visible status');
 echo "Export checks OK\n";

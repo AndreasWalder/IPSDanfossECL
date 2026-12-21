@@ -5,7 +5,8 @@ require_once __DIR__.'/../libs/EclDiscovery.php';
 
 class IPSDanfossECL extends IPSModuleStrict
 {
-    private const VERSION = '0.4';
+    private const VERSION = '0.5';
+    private const EXPORT_MAX_BYTES = 900000;
     use EclDiscovery;
 
     public function Create(): void {
@@ -27,6 +28,7 @@ class IPSDanfossECL extends IPSModuleStrict
         $this->RegisterVariableString('Alarms','Alarme und Fühlerüberwachung (JSON)',[],85);
         $this->RegisterVariableString('PlantSignals','Anlagensignale für IPSAdaptiveHeating (JSON)',[],90);
         $this->RegisterVariableString('AnalysisExport','Gesamtanalyse für ChatGPT (JSON)',[],100);
+        $this->RegisterVariableString('AnalysisExportStatus','Gesamtanalyse Exportstatus',[],101);
         $this->RegisterAttributeString('DiscoveryState','{}');
         $this->RegisterVariableString('DiscoveryProgress','Vollscan Fortschritt',[],105);
         $this->RegisterVariableString('DiscoveryReport','Vollscan Ergebnisse (JSON)',[],110);
@@ -192,6 +194,12 @@ class IPSDanfossECL extends IPSModuleStrict
             return EclModel::json(['version'=>self::VERSION,'status'=>'export_busy']);
         try {
             $generated=time();
+            // The console output and a Symcon string variable each have a hard size limit.
+            // Replace old reports immediately so an error cannot look like a current export.
+            $marker=['schema'=>'IPSDanfossECL.AnalysisExport','schemaVersion'=>3,'version'=>self::VERSION,
+                'generatedAt'=>date(DATE_ATOM,$generated),'instanceId'=>$this->InstanceID,'status'=>'generating'];
+            $this->SetValue('AnalysisExport',EclModel::json($marker));
+            $this->SetValue('AnalysisExportStatus','Gesamtanalyse wird erstellt …');
             $configuration=['GatewayID'=>$this->ReadPropertyInteger('GatewayID'),
                 'Monitor'=>$this->ReadPropertyBoolean('Monitor'),'Interval'=>$this->ReadPropertyInteger('Interval'),
                 'ConfirmP33015'=>$this->ReadPropertyBoolean('ConfirmP33015'),'ReadFunction'=>$this->ReadPropertyInteger('ReadFunction'),
@@ -204,7 +212,7 @@ class IPSDanfossECL extends IPSModuleStrict
             $history=[];
             try {$history=$this->exportArchive($native,$generated);} catch(Throwable $e) {$history=['status'=>'archive_unavailable'];$issues[]='archive_export_failed';}
             $plan=$snapshot['sections']['RegisterPlan']??[];
-            $result=['schema'=>'IPSDanfossECL.AnalysisExport','schemaVersion'=>2,'version'=>self::VERSION,
+            $result=['schema'=>'IPSDanfossECL.AnalysisExport','schemaVersion'=>3,'version'=>self::VERSION,
                 'generatedAt'=>date(DATE_ATOM,$generated),'instanceId'=>$this->InstanceID,
                 'status'=>$snapshot['status'],'issues'=>$issues,'configuration'=>$configuration,
                 'summary'=>['nativeInstances'=>count($native),'selectedPNUs'=>count($configuration['SelectedPNUs']),
@@ -212,17 +220,77 @@ class IPSDanfossECL extends IPSModuleStrict
                     'planCounts'=>array_count_values(array_column($plan,'state')),
                     'qualityCounts'=>$snapshot['sections']['LiveData']['counts']??[]],
                 'sections'=>$snapshot['sections'],'nativeAddresses'=>$native,'archive'=>$history,
-                'discovery'=>$this->discoveryState(),
-                'catalog'=>EclModel::catalog(),'privacy'=>['gateway_network_configuration_included'=>false,
+                'discovery'=>$this->compactDiscovery($this->discoveryState()),
+                'catalog'=>$this->compactCatalog(),'privacy'=>['gateway_network_configuration_included'=>false,
                     'credentials_included'=>false,'native_string_values_included'=>false],
                 'notes'=>['Modbus values are cached Symcon values, not a new polling request.',
                     'Never-updated variables have null cachedValue; do not infer zero.',
                     'Archive daily values are in the native variable scale and may contain historical invalid sensor values.',
-                    'Export does not modify existing addresses, archive, or controller settings. Discovery creates only its own read-only instances.']];
+                    'Export does not modify existing addresses, archive, or controller settings. Discovery creates only its own read-only instances.',
+                    'Compact export: full catalog, proposed register configurations and complete probe histories remain in the dedicated JSON variables. All native configurations, current cached values, source IDs, schedules and selected archives are retained. Repeated single-source candidate descriptions are omitted.']];
+            foreach ($result['sections']['RegisterPlan']??[] as $i=>$entry) unset($result['sections']['RegisterPlan'][$i]['config']);
+            foreach ($result['sections']['LiveData']['registers']??[] as $pnu=>$row) {
+                if (count($row['candidates']??[])<=1) unset($result['sections']['LiveData']['registers'][$pnu]['candidates']);
+                unset($result['sections']['LiveData']['registers'][$pnu]['nativeName']);
+            }
             $json=EclModel::json($result);
+            if (strlen($json)>self::EXPORT_MAX_BYTES) {
+                // Drop only repeated display/source descriptions; source IDs and all data remain.
+                foreach ($result['sections']['RegisterPlan']??[] as $i=>$entry)
+                    if (isset($result['sections']['LiveData']['registers'][$entry['pnu']??0])) unset($result['sections']['RegisterPlan'][$i]['label']);
+                foreach ($result['nativeAddresses'] as $i=>$entry) foreach ($entry['variables'] as $j=>$unused)
+                    unset($result['nativeAddresses'][$i]['variables'][$j]['ageSeconds']);
+                $result['notes'][]='Repeated register-plan labels and derived variable ages omitted to stay below the string size limit.';
+                $json=EclModel::json($result);
+            }
+            if (strlen($json)>self::EXPORT_MAX_BYTES) {
+                $error=array_replace($marker,['status'=>'export_too_large','bytes'=>strlen($json),'limitBytes'=>self::EXPORT_MAX_BYTES,
+                    'summary'=>$result['summary'],'help'=>'Bitte die separaten JSON-Variablen Messwerte, Registerplan, Vollscan Ergebnisse und Parameterkatalog kopieren.']);
+                $json=EclModel::json($error);
+                $this->SetValue('AnalysisExport',$json);
+                $this->SetValue('AnalysisExportStatus','Gesamtanalyse zu groß; separate JSON-Variablen verwenden.');
+                return $json;
+            }
             $this->SetValue('AnalysisExport',$json);
+            if ($this->GetValue('AnalysisExport')!==$json) throw new RuntimeException('export_storage_not_confirmed');
+            $this->SetValue('AnalysisExportStatus',sprintf('%s · %s · %d Bytes · %d native Adressen',
+                date('d.m.Y H:i:s',$generated),$issues?'Teilweise erstellt – Hinweise im JSON':'Erfolgreich erstellt',strlen($json),count($native)));
             return $json;
+        } catch(Throwable $e) {
+            $error=EclModel::json(['schema'=>'IPSDanfossECL.AnalysisExport','schemaVersion'=>3,'version'=>self::VERSION,
+                'generatedAt'=>date(DATE_ATOM),'instanceId'=>$this->InstanceID,'status'=>'export_failed']);
+            $this->SetValue('AnalysisExport',$error);
+            $this->SetValue('AnalysisExportStatus','Gesamtanalyse nicht erstellt. Bitte erneut versuchen und Symcon-Meldungen prüfen.');
+            return $error;
         } finally {IPS_SemaphoreLeave('IPSECL_Export_'.$this->InstanceID);}
+    }
+    // The configuration form must NEVER echo the entire JSON to its limited output buffer.
+    public function ExportAnalysisToVariable(): string {
+        $json=$this->ExportAnalysis();
+        $result=json_decode($json,true);
+        $state=$result['status']??'export_failed';
+        if (in_array($state,['export_busy','export_failed','export_too_large','generating'],true)) return 'Gesamtanalyse: '.$state.'. Bitte Exportstatus prüfen.';
+        return 'Gesamtanalyse gespeichert ('.strlen($json).' Bytes). Bitte den Wert der Variable „Gesamtanalyse für ChatGPT (JSON)“ kopieren.';
+    }
+    private function compactCatalog(): array {
+        $catalog=EclModel::catalog();
+        unset($catalog['registers']);
+        $catalog['uniquePNUs']=count(EclModel::catalog()['registers']);
+        $catalog['fullDefinitionsIn']='Parameterkatalog (JSON)';
+        return $catalog;
+    }
+    private function compactDiscovery(array $state): array {
+        // Preserve every result and final sample; the standalone report preserves every attempt.
+        foreach ($state['results']??[] as $pnu=>$row) {
+            if (!isset($row['history'])) continue;
+            $history=$row['history'];
+            $state['results'][$pnu]['attemptCount']=count($history);
+            if ($history) $state['results'][$pnu]['lastSample']=array_intersect_key($history[count($history)-1],array_flip(['fc','requestOK','after','quality','raw','value','unit','variableId']));
+            unset($state['results'][$pnu]['history']);
+        }
+        unset($state['queue']);
+        $state['fullHistoryIn']='Vollscan Ergebnisse (JSON)';
+        return $state;
     }
     private function exportNative(): array {
         if (!$this->gatewayOK()) return [];

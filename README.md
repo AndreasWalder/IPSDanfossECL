@@ -1,4 +1,4 @@
-# IPSDanfossECL 0.4
+# IPSDanfossECL 0.5
 
 Eigenständiges, passives Modul für IP-Symcon >= 8.1 und Danfoss ECL Comfort 310 mit
 Applikationsschlüssel **P330.15**. Kein Wechsel der Regelstrategie, keine Modbus-
@@ -32,6 +32,33 @@ oder KNX-Schreibbefehle. Unabhängig von IPSAdaptiveHeating 0.23.
    normalisierter Wert, Qualität und Zeitstempel enthalten. Eine weitere
    Anpassung von IPSAdaptiveHeating ist **noch nicht enthalten**; die bestehende
    Version und ihre Archive bleiben unverändert.
+
+## Kompakter Gesamtanalyseexport (0.5)
+
+Symcon begrenzt String-Variablen auf 1024 KiB; auch der Ausgabepuffer des
+Konfigurationsdialogs kann bei 1.048.576 Bytes abbrechen. Beim vollständigen
+Vollscan kann das ungekürzte JSON mit mehrfach enthaltenen Katalogdaten diese
+Grenze überschreiten. Version 0.5 verwendet daher einen kompakten JSON-Export
+(Schema 3) mit einem Sicherheitslimit von 900.000 Bytes. Enthalten bleiben
+alle aktuellen gecachten Messwerte, nativen Lese-/Schreibdefinitionen,
+Variablen-IDs, Zeitprogramme, Analyse-/Anlagensignale, ausgewählten
+Archive und der Prüfstatus jedes PNU mit letztem Prüfwert. Der vollständige
+statische Katalog, vorgeschlagene Registerkonfigurationen und alle einzelnen
+Prüfversuche bleiben in ihren eigenen JSON-Variablen. Sie werden nicht noch
+einmal in den Gesamtbericht kopiert.
+
+Im Konfigurationsformular **Gesamtanalyse für ChatGPT (JSON) erstellen**
+drücken. Der Dialog meldet nur noch den Status und die Größe; das vollständige
+kompakte JSON steht in der String-Variable **Gesamtanalyse für ChatGPT (JSON)**.
+Die neue Variable **Gesamtanalyse Exportstatus** zeigt Zeitstempel, Größe
+und Erfolg an. Der alte Export wird bei einem neuen Exportversuch durch
+eine eindeutige Statusmeldung ersetzt; bei einem Fehler bleibt kein alter
+Bericht als scheinbar aktueller Bericht stehen. Falls auch der kompakte
+Bericht zu groß ist, meldet der Export dies ausdrücklich und verweist auf
+die getrennten JSON-Variablen.
+
+Nach Update von 0.4 ist kein erneuter Vollscan nötig. Die angelegten
+Adressinstanzen und der Prüfbericht bleiben unverändert.
 
 ## Korrektur des Vollscans (0.4)
 
@@ -123,7 +150,7 @@ IP-Adressen, Zugangsdaten und Messwerte werden nicht eingecheckt.
 
 ## Gesamtanalyse als ein JSON (ab 0.2)
 
-Im Konfigurationsformular auf **Gesamtanalyse für ChatGPT (JSON) erstellen und anzeigen**
+Im Konfigurationsformular auf **Gesamtanalyse für ChatGPT (JSON) erstellen**
 klicken. Der identische JSON-Text wird in der String-Variable **Gesamtanalyse für
 ChatGPT (JSON)** gespeichert; bei großen Ausgaben den Wert dieser Variablen kopieren
 oder `echo IPSECL_ExportAnalysis($InstanzID);` in einem lokalen Skript ausführen.
@@ -131,7 +158,7 @@ oder `echo IPSECL_ExportAnalysis($InstanzID);` in einem lokalen Skript ausführe
 Der Export enthält Modulkonfiguration, aktuelle Auswertung, vollständigen Registerplan,
 Identität, Zeitprogramme, Begrenzer, Alarme, Anlagensignale, sämtliche nativen
 Adressinstanzen am ausgewählten Gateway einschließlich ihrer Lese-/Schreibdefinitionen,
-Instanzstatus, Werte und Aktualisierungszeitpunkte sowie den kompletten Katalog.
+Instanzstatus, Werte und Aktualisierungszeitpunkte sowie eine Katalogzusammenfassung (vollständige Definitionen in der separaten Variable).
 Nicht erstmals aktualisierte Variablen liefern keinen fälschlichen Nullwert.
 Für ausgewählte relevante Temperatur-, Sollwert-, Pumpen- und Zählerquellen enthält
 der Export zusätzlich bis zu sieben Tage Tagesarchive (max. acht Tagesdatensätze

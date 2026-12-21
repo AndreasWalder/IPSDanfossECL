@@ -2,7 +2,7 @@
   "elements": [
     {
       "type": "Label",
-      "caption": "v0.4 · ECL Comfort 310 / P330.15 · Nur lesend, automatischer Vollscan"
+      "caption": "v0.5 · ECL Comfort 310 / P330.15 · Nur lesend, automatischer Vollscan"
     },
     {
       "type": "SelectObject",
@@ -87,12 +87,12 @@
     },
     {
       "type": "Button",
-      "caption": "Gesamtanalyse für ChatGPT (JSON) erstellen und anzeigen",
-      "onClick": "echo IPSECL_ExportAnalysis($id);"
+      "caption": "Gesamtanalyse für ChatGPT (JSON) erstellen",
+      "onClick": "echo IPSECL_ExportAnalysisToVariable($id);"
     },
     {
       "type": "Label",
-      "caption": "Der Gesamtexport wird frisch aus den vorhandenen Werten erzeugt und zusätzlich in der String-Variable „Gesamtanalyse für ChatGPT (JSON)“ gespeichert. Keine Steuerbefehle."
+      "caption": "Die aktuelle Gesamtanalyse wird in der String-Variable „Gesamtanalyse für ChatGPT (JSON)“ gespeichert. Exportstatus kontrollieren und den Variablenwert kopieren. Die große JSON-Datei wird nicht mehr im begrenzten Dialog-Ausgabepuffer angezeigt."
     },
     {
       "type": "Button",

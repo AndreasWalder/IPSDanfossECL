@@ -10,7 +10,8 @@ class IPSModuleStrict {
     public function ReadPropertyString(string $key): string {return $this->properties[$key];}
     public function ReadAttributeString(string $key): string {return $this->attributes[$key];}
     public function WriteAttributeString(string $key,string $v): void {$this->attributes[$key]=$v;}
-    public function SetValue(string $key,$value): void {$this->values[$key]=$value;}
+    public function SetValue(string $key,$value): void {if (is_string($value)&&strlen($value)>=1048576) throw new RuntimeException('fixture string limit');$this->values[$key]=$value;}
+    public function GetValue(string $key) {return $this->values[$key]??null;}
     public function SetTimerInterval(string $key,int $value): void {$this->timers[$key]=$value;}
 }
 require __DIR__.'/../IPSDanfossECL/module.php';
@@ -100,5 +101,26 @@ ensure(IPS_InstanceExists($protected)&&state()['results'][4009]['state']==='prot
 step();ensure(state()['results'][10206]['state']==='existing_or_sensor_protected'&&state()['status']==='complete','S6 excluded and scan complete');
 ensure(IPS_InstanceExists(3000)&&$objects[4000]['value']===37.2&&$objects[4001]['value']===999.0,'old objects untouched');
 ensure(max($readPerInstance)===1,'no instance reused for confirmation');
-ensure(json_decode($m->values['AnalysisExport'],true)['version']==='0.4','complete scan auto refreshes entire analysis JSON');
+ensure(json_decode($m->values['AnalysisExport'],true)['version']==='0.5','complete scan auto refreshes entire analysis JSON');
+// Large-installation regression: simulate all eligible catalog entries, with a large
+// discovery history and duplicated native variables, independent of user measurements.
+$large=state();$large['queue']=EclModel::discoveryOrder();$large['results']=[];
+foreach ($large['queue'] as $pnu) {
+    $def=EclModel::lookup($pnu);
+    if (!$def||!EclModel::eligible($def)) {$large['results'][$pnu]=['pnu'=>$pnu,'state'=>'metadata_only'];continue;}
+    $id=$nextId++;$vid=$nextId++;
+    $cfg=EclModel::nativeConfig($def,4,60);
+    $objects[$id]=['module'=>EclModel::ADDRESS_MODULE,'parent'=>1000,'connection'=>2000,'ident'=>'ECLDiscovered_'.$pnu.'_'.$id,'config'=>$cfg,'status'=>102,'name'=>$def['label'].' (PNU '.$pnu.')'];
+    $objects[$vid]=['parent'=>$id,'ident'=>'Value','value'=>0,'updated'=>time()-1,'type'=>2];
+    $sample=['fc'=>4,'probeId'=>$id,'attempt'=>1,'requestOK'=>true,'before'=>0,'after'=>time()-1,'quality'=>'ok','raw'=>0,'value'=>0,'unit'=>$def['unit'],'note'=>'','variableId'=>$vid];
+    $large['results'][$pnu]=['pnu'=>$pnu,'state'=>'accepted','timestamp'=>date(DATE_ATOM),'instanceId'=>$id,'variableId'=>$vid,'fc'=>4,'history'=>[$sample,$sample]];
+}
+$large['cursor']=count($large['queue']);$m->attributes['DiscoveryState']=json_encode($large);
+$notice=$m->ExportAnalysisToVariable();
+$json=$m->values['AnalysisExport'];$out=json_decode($json,true,512,JSON_THROW_ON_ERROR);
+ensure($out['version']==='0.5'&&strlen($json)<900000&&strlen($notice)<250,'full installation respects both limits');
+ensure(count($out['discovery']['results'])===828&&count($out['nativeAddresses'])>=652,'all discovered PNUs and native addresses retained');
+ensure(count($out['sections']['LiveData']['registers'])>=825,'all unambiguous register rows retained');
+ensure(isset($out['discovery']['results'][4007]['lastSample'])&&!isset($out['discovery']['results'][4007]['history']),'complete probe history available separately');
+echo 'Large JSON export bytes: '.strlen($json)."\n";
 echo "Discovery checks OK\n";
